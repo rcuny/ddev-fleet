@@ -19,6 +19,7 @@
         "symfony/console": "8.2.*",
         "symfony/doctrine-messenger": "8.2.*",
         "symfony/dotenv": "8.2.*",
+        "symfony/expression-language": "8.2.*",
         "symfony/flex": "^2",
         "symfony/form": "8.2.*",
         "symfony/framework-bundle": "8.2.*",
@@ -122,7 +123,7 @@
     "extra": {
         "symfony": {
             "allow-contrib": "true",
-            "require": "8.1.*"
+            "require": "8.2.*"
         }
     },
     "require-dev": {
