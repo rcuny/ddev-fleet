@@ -73,7 +73,7 @@ final class DeployType extends AbstractType
                 'required' => false,
                 'help' => 'By default several instances are deployed one after the other.',
             ])
-            ->add('save', SubmitType::class, ['label' => 'Deploy']);
+            ->add('save', SubmitType::class, ['label' => 'Deploy', 'attr' => ['data-busy-target' => 'button']]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void
@@ -84,7 +84,7 @@ final class DeployType extends AbstractType
             'templates' => [],
             'branch_placeholder' => '',
             'reload_url' => '',
-            'attr' => ['novalidate' => 'novalidate', 'data-testid' => 'deploy-form'],
+            'attr' => ['novalidate' => 'novalidate', 'data-testid' => 'deploy-form', 'data-controller' => 'busy', 'data-action' => 'submit->busy#start'],
         ]);
         $resolver->setAllowedTypes('projects', 'array');
         $resolver->setAllowedTypes('templates', 'array');

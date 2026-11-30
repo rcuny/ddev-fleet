@@ -56,6 +56,8 @@ final class InstanceController extends AbstractController
 {
     private const string ID = '[a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*';
     private const string ACTIONS = 'start|stop|redeploy|destroy';
+    private const string DEPLOY_SUBMIT_KEY = 'deploy_last_submit';
+    private const int DEPLOY_SUBMIT_WINDOW = 5;
     private const array OPERATIONS = ['start', 'stop', 'redeploy', 'destroy'];
 
     public function __construct(
@@ -148,6 +150,14 @@ final class InstanceController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid() && null !== $selected) {
             $data = $form->getData();
+            // A double click sends the same form twice: the second request gets the first one's answer, not a second deploy.
+            $fingerprint = hash('sha256', json_encode([$this->actor->name(), $selected, $data], \JSON_THROW_ON_ERROR));
+            $session = $request->getSession();
+            $previous = $session->get(self::DEPLOY_SUBMIT_KEY);
+            if (\is_array($previous) && ($previous['fingerprint'] ?? null) === $fingerprint
+                && \is_string($previous['url'] ?? null) && $this->clock->now()->getTimestamp() - (int) ($previous['at'] ?? 0) < self::DEPLOY_SUBMIT_WINDOW) {
+                return $this->redirect($previous['url'], Response::HTTP_SEE_OTHER);
+            }
             try {
                 $jobs = $this->service->requestDeploy(new DeployInput(
                     project: $selected,
@@ -159,11 +169,14 @@ final class InstanceController extends AbstractController
                 ), JobTrigger::Ui, $this->actor->name());
 
                 if (1 === \count($jobs)) {
-                    return $this->redirectToRoute('job_show', ['id' => $jobs[0]->id()], Response::HTTP_SEE_OTHER);
+                    $url = $this->generateUrl('job_show', ['id' => $jobs[0]->id()]);
+                } else {
+                    $this->addFlash('success', \sprintf('%d jobs queued.', \count($jobs)));
+                    $url = $this->generateUrl('instances');
                 }
-                $this->addFlash('success', \sprintf('%d jobs queued.', \count($jobs)));
+                $session->set(self::DEPLOY_SUBMIT_KEY, ['fingerprint' => $fingerprint, 'at' => $this->clock->now()->getTimestamp(), 'url' => $url]);
 
-                return $this->redirectToRoute('instances', [], Response::HTTP_SEE_OTHER);
+                return $this->redirect($url, Response::HTTP_SEE_OTHER);
             } catch (ValidationFailed $failed) {
                 ValidationErrorMapper::add($form, $failed);
             } catch (Refused $refusal) {
