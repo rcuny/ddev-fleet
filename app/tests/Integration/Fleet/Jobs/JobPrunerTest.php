@@ -16,7 +16,7 @@ final class JobPrunerTest extends InstanceJobTestCase
 {
     private function pruner(): JobPruner
     {
-        return new JobPruner(new JobRepository($this->em), $this->paths, $this->clock, new ApiCallRepository($this->em));
+        return new JobPruner(new JobRepository($this->em), $this->paths, $this->clock, new ApiCallRepository($this->em), new \App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository($this->em));
     }
 
     private function finished(string $type, JobStatus $status, string $ago): Job

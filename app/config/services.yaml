@@ -76,6 +76,7 @@ services:
             - '../src/Doctrine/UtcDateTimeImmutableType.php'
             # Entities are mapped, not services (DoctrineTypesAndEntitiesTest keeps this list complete).
             - '../src/Domain/ApiCall/ApiCall.php'
+            - '../src/Domain/ApiIdempotency/ApiIdempotencyKey.php'
             - '../src/Domain/ApiToken/ApiToken.php'
             - '../src/Domain/Audit/AuditEntry.php'
             - '../src/Domain/Host/HostSettings.php'

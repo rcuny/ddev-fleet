@@ -32,6 +32,12 @@ final readonly class JsonBody
         return new self($data);
     }
 
+    /** The value as sent, unvalidated (null when absent): for the idempotency fingerprint only. */
+    public function raw(string $field): mixed
+    {
+        return $this->data[$field] ?? null;
+    }
+
     public function string(string $field, bool $required = false): ?string
     {
         $value = $this->data[$field] ?? null;

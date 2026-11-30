@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Fleet\Instances;
 
+use App\Api\Write\IdempotencyClaim;
+use App\Domain\ApiIdempotency\ApiIdempotencyKey;
 use App\Domain\Host\HostSettingsRepository;
 use App\Domain\Instance\Instance;
 use App\Domain\Instance\InstanceState;
@@ -16,6 +18,7 @@ use App\Domain\Template\Template;
 use App\Domain\Template\TemplateRepository;
 use App\Fleet\Instances\DeployInput;
 use App\Fleet\Instances\DiskHeadroom;
+use App\Fleet\Instances\IdempotentReplay;
 use App\Fleet\Instances\InstanceHostnames;
 use App\Fleet\Instances\InstanceService;
 use App\Fleet\Instances\OperationOptions;
@@ -61,6 +64,7 @@ final class InstanceServiceTest extends JobTestCase
             new DiskHeadroom(new HostHealth($this->paths), $minFree),
             new InstanceHostnames(new HostSettingsRepository($this->em)),
             $this->clock,
+            new \App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository($this->em),
         );
     }
 
@@ -565,5 +569,53 @@ final class InstanceServiceTest extends JobTestCase
 
         $this->expectException(Refused::class);
         $this->service()->request('destroy', new Selector(project: 'acme'), new OperationOptions(), JobTrigger::Ui, 'admin');
+    }
+
+    public function testDeployKeyRowSharesTheFlushAndALosingTwinLeavesNothing(): void
+    {
+        $claim = new IdempotencyClaim(7, 'key-1', 'deploy', str_repeat('a', 64));
+        $first = $this->service()->requestDeploy(new DeployInput('acme', label: 'x'), JobTrigger::Api, 'token:7:t', $claim)[0];
+        $keys = $this->em->getRepository(ApiIdempotencyKey::class)->findAll();
+        self::assertCount(1, $keys);
+        self::assertSame($first->id(), $keys[0]->job()->id());
+        $instances = $this->instances->ids();
+        $jobs = $this->em->getRepository(Job::class)->count([]);
+
+        try {
+            // A twin that passed the controller's lookup before the first commit: it loses on the unique index.
+            $this->service()->requestDeploy(new DeployInput('acme', label: 'x'), JobTrigger::Api, 'token:7:t', $claim);
+            self::fail('expected IdempotentReplay');
+        } catch (IdempotentReplay $replay) {
+            self::assertSame($first->id(), $replay->row->job()->id());
+        }
+
+        self::assertSame($instances, $this->instances->ids(), 'no x-1 and no half-written instance');
+        self::assertSame($jobs, $this->em->getRepository(Job::class)->count([]));
+    }
+
+    public function testStartKeyTwinLosesOnTheKeyIndexAndCreatesNoSecondJob(): void
+    {
+        $this->service()->requestDeploy(new DeployInput('acme', label: 'x'), JobTrigger::Api, 'admin');
+        $instance = $this->instances->find('acme--x');
+        self::assertNotNull($instance);
+        $instance->changeState(InstanceState::Stopped);
+        $this->em->flush();
+        $this->em->getConnection()->executeStatement('UPDATE job SET active_instance_id = NULL, status = :s', ['s' => 'succeeded']);
+        $this->em->clear();
+
+        $claim = new IdempotencyClaim(7, 'key-2', 'start', str_repeat('b', 64));
+        $first = $this->service()->request('start', new Selector(['acme--x']), new OperationOptions(), JobTrigger::Api, 'token:7:t', $claim)[0];
+        $this->em->clear();
+
+        // The first job ended; the twin passes the busy check and loses on the key's unique index.
+        $this->em->getConnection()->executeStatement('UPDATE job SET active_instance_id = NULL, status = :s', ['s' => 'succeeded']);
+        $this->em->clear();
+        try {
+            $this->service()->request('start', new Selector(['acme--x']), new OperationOptions(), JobTrigger::Api, 'token:7:t', $claim);
+            self::fail('expected IdempotentReplay');
+        } catch (IdempotentReplay $replay) {
+            self::assertSame($first->id(), $replay->row->job()->id());
+        }
+        self::assertSame(2, $this->em->getRepository(Job::class)->count([]), 'the deploy and the first start only');
     }
 }
