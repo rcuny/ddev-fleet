@@ -76,6 +76,7 @@ final class NightlyRedeployTest extends InstanceJobTestCase
             new DiskHeadroom(new HostHealth($this->paths), 0.0),
             new InstanceHostnames(new HostSettingsRepository($this->em)),
             $this->clock,
+            new \App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository($this->em),
         );
         $actions = new ScheduleActions([new RedeployAction($instanceService, $this->instances)]);
         $this->runs = new ScheduleRunRepository($this->em);

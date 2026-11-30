@@ -72,6 +72,15 @@ curl -sS -X DELETE -H "Authorization: Bearer $FLEET_TOKEN" \
 
 Without the header you get `428`; with an outdated value, `412`. A project's `main` instance cannot be destroyed.
 
+**Retry safely.** If a request times out or answers `5xx`, you do not know whether the job was created, and repeating a deploy would deploy a second instance. Send an `Idempotency-Key` header (a fresh UUID per logical write, the same value on every attempt) on deploy, redeploy, start, stop, destroy and retry: a repeat within 24 hours answers `202` with the first job and `Idempotent-Replayed: true` instead of doing the work twice. The same key with a different body is `422 idempotency_key_reused`. The header is optional; see [the API reference](../reference/15-api.md) for the rules.
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $FLEET_TOKEN" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"project": "website", "branch": "feature/login"}' \
+  https://fleet.example.com/api/v1/instances
+```
+
 **Limits.** 120 reads and 30 writes per minute per token. Past that you get `429` with a `Retry-After` header: wait that many seconds. Ten failed sign-ins in 15 minutes from one address also answer `429`.
 
 **Errors** are `application/problem+json` with `status`, `code`, `detail` and `request_id`; quote the request id when you look for the cause in the audit log.

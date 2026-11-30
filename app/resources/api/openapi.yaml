@@ -225,6 +225,8 @@ paths:
       summary: Deploy an instance. Gated by the server-side capacity check.
       tags: [operations]
       x-scope: deploy
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
       requestBody:
         required: true
         content:
@@ -238,6 +240,7 @@ paths:
                 branch: {type: string}
                 label: {type: string}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -277,15 +280,18 @@ paths:
       tags: [operations]
       x-scope: [lifecycle, "lifecycle:destroy"]
       parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
         - {$ref: "#/components/parameters/InstanceId"}
         - {name: If-Match, in: header, required: true, schema: {type: string}}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "412": {$ref: "#/components/responses/PreconditionFailed"}
         "428": {$ref: "#/components/responses/PreconditionRequired"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -381,6 +387,7 @@ paths:
       tags: [operations]
       x-scope: deploy
       parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
         - {$ref: "#/components/parameters/InstanceId"}
       requestBody:
         content:
@@ -392,6 +399,7 @@ paths:
                 branch: {type: string}
                 force: {type: boolean}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -407,12 +415,15 @@ paths:
       tags: [operations]
       x-scope: lifecycle
       parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
         - {$ref: "#/components/parameters/InstanceId"}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -423,12 +434,15 @@ paths:
       tags: [operations]
       x-scope: lifecycle
       parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
         - {$ref: "#/components/parameters/InstanceId"}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -580,15 +594,18 @@ paths:
       x-scope: [deploy, lifecycle, "lifecycle:destroy"]
       x-scope-note: Depends on the retried job. deploy for a deploy or redeploy, lifecycle for start and stop, lifecycle and lifecycle:destroy for a destroy.
       parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
         - {$ref: "#/components/parameters/JobId"}
         - {name: If-Match, in: header, schema: {type: string}}
       responses:
+        "400": {$ref: "#/components/responses/InvalidIdempotencyKey"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "412": {$ref: "#/components/responses/PreconditionFailed"}
         "428": {$ref: "#/components/responses/PreconditionRequired"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -600,11 +617,13 @@ components:
     Cursor: {name: cursor, in: query, description: Opaque; take it from `next_cursor`., schema: {type: string}}
     InstanceId: {name: id, in: path, required: true, schema: {type: string}}
     JobId: {name: id, in: path, required: true, schema: {type: integer}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, description: "Optional. Makes the write safe to repeat: the same key from the same token within 24 hours answers the first job (`Idempotent-Replayed: true`). 1 to 128 characters of letters, digits and `. _ : -`, bare or in double quotes. Another body, path or `If-Match` under the same key is `422 idempotency_key_reused`; a malformed key is `400 invalid_idempotency_key`.", schema: {type: string, minLength: 1, maxLength: 130}}
   responses:
     Accepted:
       description: Accepted; poll the job.
       headers:
         Location: {required: true, schema: {type: string}}
+        Idempotent-Replayed: {required: false, description: "`true` when the answer repeats an earlier request with the same `Idempotency-Key`; absent otherwise.", schema: {type: string, enum: ["true"]}}
       content:
         application/json:
           schema:
@@ -656,8 +675,13 @@ components:
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
+    InvalidIdempotencyKey:
+      description: "`invalid_idempotency_key`: the `Idempotency-Key` header is not 1 to 128 characters of letters, digits and `. _ : -`. Nothing was done."
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
     ValidationFailed:
-      description: "`validation_failed`: the body was refused; `errors` maps field to reason."
+      description: "`validation_failed`: the body was refused; `errors` maps field to reason. On a write with an `Idempotency-Key` also `idempotency_key_reused`: the key was used before for another operation, path, body or `If-Match`; nothing was done."
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
@@ -682,7 +706,7 @@ components:
         detail: {type: string}
         code:
           type: string
-          description: "Machine-readable: capacity_full, instance_busy, scope_missing, project_not_allowed, rate_limited, protected_instance, instance_protected, stale_if_match, validation_failed, invalid_filter, ..."
+          description: "Machine-readable: capacity_full, instance_busy, scope_missing, project_not_allowed, rate_limited, protected_instance, instance_protected, stale_if_match, validation_failed, idempotency_key_reused, invalid_idempotency_key, invalid_filter, ..."
         request_id: {type: string}
         errors: {type: object, additionalProperties: {type: string}, description: "Only on validation_failed."}
         verdict: {type: object, description: "Only on capacity_full."}

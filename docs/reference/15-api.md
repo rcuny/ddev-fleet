@@ -87,7 +87,7 @@ A `429` carries `Retry-After`.
 
 ## Responses
 
-Every response carries `X-Request-Id` and `Cache-Control: no-store`. Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_limit`, `invalid_cursor`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
+Every response carries `X-Request-Id` and `Cache-Control: no-store`. Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_idempotency_key`, `idempotency_key_reused`, `invalid_limit`, `invalid_cursor`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
 
 ## Machine-readable description
 
@@ -160,7 +160,22 @@ The answer is `{instance, pane, foreground, length, sha256, enter, call}`. `ente
 
 Each accepted write is audited as `api.write` (actor `token:<id>:<name>`, subject: the operation, the target, the job and the client address). The jobs record the trigger `api`. The token id is the stable identifier; the name is informational and can be reused. Names cannot contain `:`, so the actor splits unambiguously into `token`, id and name.
 
-**Replays.** There is no idempotency key. Repeating a write while the first job is queued or running answers `409 instance_busy`; after it finished, the write runs again (a repeated destroy of a gone instance answers `404`).
+**Replays and `Idempotency-Key`.** Without the header nothing is deduplicated. Repeating a redeploy, start, stop or retry while the first job is queued or running answers `409 instance_busy`; after it finished, the write runs again. Repeating a destroy answers `409` while its job is active and then `404` (the `If-Match` header stops a stale id from hitting a newer instance). **Repeating a deploy always deploys another instance** (`label-1`, whether the first job is queued, running or finished): a lost response or a timeout therefore leaves a deploy the caller cannot name, and a blind retry deploys a second one.
+
+Send the optional `Idempotency-Key` header on deploy, redeploy, start, stop, destroy and retry to make them safe to repeat (draft-ietf-httpapi-idempotency-key-header, Stripe-style):
+
+| Rule | Behaviour |
+|---|---|
+| Value | 1 to 128 characters of `A-Z a-z 0-9 . _ : -`, bare or in double quotes (a Structured Field String). A UUID is recommended. Anything else is `400 invalid_idempotency_key`. |
+| Scope and lifetime | Per token, 24 hours. Another token with the same key is an independent request. After 24 hours the key is ignored (and its row purged daily) and the write runs again. A rotated token has a new id, so keys do not carry over. |
+| Same key, same request | `202` with the **first** job (same id and `Location`), the header `Idempotent-Replayed: true`, and the job's *current* state: no response body is stored, it is rebuilt from the job. A failed job is replayed as it is: a new attempt needs a new key, or the retry endpoint. |
+| Same key, another request | `422 idempotency_key_reused`, nothing done. "Another" means a different operation, path id, body field (as sent) or `If-Match`. |
+| Order of checks | Authentication, scope and project first, then the key, **before** the capacity gate and the busy check: a replay answers `202` where it would otherwise get `429 capacity_full` (its own instance fills the slot) or `409 instance_busy` (its own job is running). |
+| What is remembered | Only an **accepted** write. A refused request (`4xx`, `429`) stores nothing, so the same key works once the cause is gone. Two requests with one key at once: one wins, the other answers like a replay. |
+| Not covered | `POST /api/v1/instances:destroy-batch` ignores the header (each id has its own `If-Match`), as do the terminal write and the stream token. |
+| Rate limit | A replay counts in the write limit (30 per minute per token). |
+
+A replay is audited as `api.replay` (the operation, the job, the first 8 characters of the key and the client address) and creates no job, so one `api.write` row still means one job; the first request's `api.write` subject carries the same key hint. Webhook deliveries (Jira, Bitbucket) have their own deduplication and do not use this header.
 
 ### Pagination
 
