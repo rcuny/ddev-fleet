@@ -262,10 +262,37 @@ final class ApiIdempotencyTest extends AdminTestCase
         self::assertInstanceOf(Job::class, $job);
         $this->em()->getConnection()->executeStatement('UPDATE api_idempotency_key SET created_at = :at', ['at' => new \DateTimeImmutable('-25 hours')], ['at' => UtcDateTimeImmutableType::NAME]);
 
-        $this->call('POST', '/api/v1/instances/acme--i1/stop', $token);
+        // Finish the first job so the same operation may run again.
+        $job->markRunning(new \DateTimeImmutable());
+        $job->finish(JobStatus::Succeeded, 0, null, new \DateTimeImmutable());
+        new JobRepository($this->em())->save($job);
 
-        // The first job may still be active (409) or finished (202 and a new job): either way no replay.
+        $second = $this->call('POST', '/api/v1/instances/acme--i1/stop', $token);
+
+        self::assertResponseStatusCodeSame(202);
         self::assertNull($this->replayed());
+        self::assertNotSame($first['job']['id'], $second['job']['id']);
+        self::assertSame(1, $this->rows(ApiIdempotencyKey::class));
+        $row = $this->em()->getRepository(ApiIdempotencyKey::class)->findOneBy([]);
+        self::assertInstanceOf(ApiIdempotencyKey::class, $row);
+        self::assertSame($second['job']['id'], $row->job()->id());
+    }
+
+    public function testAnExpiredButUnpurgedDeployKeyIsNotHonoured(): void
+    {
+        $token = $this->issue();
+        $first = $this->call('POST', '/api/v1/instances', $token, '{"project":"acme"}', 'k-exp');
+        $this->em()->getConnection()->executeStatement('UPDATE api_idempotency_key SET created_at = :at', ['at' => new \DateTimeImmutable('-25 hours')], ['at' => UtcDateTimeImmutableType::NAME]);
+
+        $second = $this->call('POST', '/api/v1/instances', $token, '{"project":"acme"}', 'k-exp');
+
+        self::assertResponseStatusCodeSame(202);
+        self::assertNull($this->replayed());
+        self::assertNotSame($first['job']['id'], $second['job']['id']);
+        self::assertSame(1, $this->rows(ApiIdempotencyKey::class));
+        $row = $this->em()->getRepository(ApiIdempotencyKey::class)->findOneBy([]);
+        self::assertInstanceOf(ApiIdempotencyKey::class, $row);
+        self::assertSame($second['job']['id'], $row->job()->id());
     }
 
     /**

@@ -211,6 +211,7 @@ final class InstanceService
     private function attachKey(?IdempotencyClaim $claim, ?Job $job): void
     {
         if (null !== $claim && null !== $job) {
+            $this->keys->dropExpired($claim->tokenId, $claim->key, $this->clock->now());
             $this->em->persist(new ApiIdempotencyKey($claim->tokenId, $claim->key, $claim->operation, $claim->fingerprint, $job, $this->clock->now()));
         }
     }

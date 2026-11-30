@@ -290,8 +290,8 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "422": {$ref: "#/components/responses/IdempotencyKeyReused"}
         "428": {$ref: "#/components/responses/PreconditionRequired"}
-        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -604,8 +604,8 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "422": {$ref: "#/components/responses/IdempotencyKeyReused"}
         "428": {$ref: "#/components/responses/PreconditionRequired"}
-        "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "202": {$ref: "#/components/responses/Accepted"}
         default: {$ref: "#/components/responses/Problem"}
@@ -677,6 +677,11 @@ components:
           schema: {$ref: "#/components/schemas/Problem"}
     InvalidIdempotencyKey:
       description: "`invalid_idempotency_key`: the `Idempotency-Key` header is not 1 to 128 characters of letters, digits and `. _ : -`. Nothing was done."
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    IdempotencyKeyReused:
+      description: "`idempotency_key_reused`: the `Idempotency-Key` was used before from this token for another operation, path, body or `If-Match`. Nothing was done."
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}

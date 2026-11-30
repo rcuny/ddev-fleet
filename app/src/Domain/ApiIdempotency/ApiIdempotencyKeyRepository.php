@@ -24,6 +24,19 @@ final readonly class ApiIdempotencyKeyRepository
         return $row;
     }
 
+    /**
+     * Deletes this token's row for $key when it is older than 24 hours at $now (Doctrine runs inserts before deletes in
+     * one flush, so the expired row must go before the new one is inserted under the same unique index).
+     */
+    public function dropExpired(int $tokenId, string $key, \DateTimeImmutable $now): void
+    {
+        $this->em->getConnection()->executeStatement(
+            'DELETE FROM api_idempotency_key WHERE token_id = :token AND idem_key = :key AND created_at < :before',
+            ['token' => $tokenId, 'key' => $key, 'before' => $now->modify(\sprintf('-%d hours', ApiIdempotencyKey::TTL_HOURS))],
+            ['before' => UtcDateTimeImmutableType::NAME],
+        );
+    }
+
     /** Deletes the rows created before $before; returns how many. */
     public function pruneBefore(\DateTimeImmutable $before): int
     {
