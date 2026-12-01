@@ -63,8 +63,10 @@ final readonly class JobService
 
     /**
      * A new job that repeats a failed one; retrying a failed deploy is a redeploy (the checkout may exist by now).
+     *
+     * @param (callable(Job): void)|null $attach called with the new job before it is stored, to add rows that must share its flush
      */
-    public function retry(Job $failed, string $requestedBy, JobTrigger $trigger): Job
+    public function retry(Job $failed, string $requestedBy, JobTrigger $trigger, ?callable $attach = null): Job
     {
         $this->assertRetryable($failed);
 
@@ -80,6 +82,9 @@ final readonly class JobService
             $failed->id(),
             $this->clock->now(),
         );
+        if (null !== $attach) {
+            $attach($job);
+        }
         $this->enqueue($job);
 
         return $job;

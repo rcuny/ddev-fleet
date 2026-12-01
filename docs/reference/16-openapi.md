@@ -26,3 +26,7 @@ When you add or change an endpoint, change the YAML in the same commit.
 ## Compatibility
 
 Inside `/api/v1` changes are additive: a new optional field, endpoint or enum value. Clients should ignore unknown fields. A breaking change would be served as `/api/v2` next to v1.
+
+## Idempotency-Key
+
+The single-job writes (deploy, redeploy, start, stop, destroy and retry) list the optional `Idempotency-Key` header as the shared parameter `components/parameters/IdempotencyKey`. The `Accepted` response documents the `Idempotent-Replayed` header, and the `400` (`invalid_idempotency_key`) and `422` (`idempotency_key_reused`) answers are listed on those operations. `destroy-batch` has no such parameter. The rules are in [api.md](15-api.md) ("Replays and `Idempotency-Key`").

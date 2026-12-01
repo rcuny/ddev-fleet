@@ -9,6 +9,7 @@ use App\Api\Write\DestroyGuard;
 use App\Api\Write\WriteSupport;
 use App\Domain\ApiToken\ApiScope;
 use App\Domain\Instance\InstanceRepository;
+use App\Domain\Job\Job;
 use App\Domain\Job\JobRepository;
 use App\Domain\Job\JobTrigger;
 use App\Fleet\Instances\InstanceService;
@@ -54,9 +55,11 @@ final readonly class JobWriteController
             DestroyGuard::check($instance, $request->headers->get('If-Match'));
         }
 
-        $new = $this->support->run(fn () => $this->service->retry($id, JobTrigger::Api, $token->getUserIdentifier()));
-        $this->support->audit($token, 'retry', 'job='.$id, $new);
+        $claim = $this->support->claim($request, $token, 'retry', (string) $id, [], 'destroy' === $job->type() ? $request->headers->get('If-Match') : null);
+        if (null !== ($replay = $this->support->replayIfAny($token, $claim))) {
+            return $replay;
+        }
 
-        return $this->support->accepted($new);
+        return $this->support->submit($token, $claim, 'retry', 'job='.$id, fn (): Job => $this->service->retry($id, JobTrigger::Api, $token->getUserIdentifier(), $claim));
     }
 }

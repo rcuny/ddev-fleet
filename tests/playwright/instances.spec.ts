@@ -30,6 +30,19 @@ test.describe('instances: admin', () => {
     expect(errors.filter((e) => !e.startsWith('console.error: Failed to load resource'))).toEqual([]);
   });
 
+  test('a double click on Deploy deploys once', async ({ page }) => {
+    const label = uniqueLabel();
+    await page.goto(`/instances/new?project=${ADMIN_PROJECT}`);
+    const form = page.getByTestId('deploy-form');
+    await form.getByLabel('Label').fill(label);
+    await form.getByRole('button', { name: 'Deploy' }).dblclick();
+    await expect(page).toHaveURL(/\/jobs\/\d+$/);
+    await expect(page.getByTestId('job-log')).toContainText('deploy complete');
+    await page.goto('/instances');
+    await expect(rowOf(page, `${ADMIN_PROJECT}--${label}`)).toBeVisible();
+    await expect(page.locator(`[data-testid="instance-row"][data-instance^="${ADMIN_PROJECT}--${label}"]`)).toHaveCount(1);
+  });
+
   test('the detail page shows no Mail link and no agent warning for a plain template', async ({ page }) => {
     const id = await deployOne(page);
     await page.goto(`/instances/${id}`);

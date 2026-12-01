@@ -54,6 +54,7 @@ final class InstanceRetentionTest extends JobTestCase
             new DiskHeadroom(new HostHealth($this->paths), 0.0),
             new InstanceHostnames(new HostSettingsRepository($this->em)),
             $this->clock,
+            new \App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository($this->em),
         );
 
         return new InstanceRetention(new ProjectRepository($this->em), $this->instances, $this->jobs, $service, $audit, $this->clock);
