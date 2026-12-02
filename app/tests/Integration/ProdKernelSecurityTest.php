@@ -153,8 +153,9 @@ final class ProdKernelSecurityTest extends TestCase
         $offenders = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->cacheDir, \FilesystemIterator::SKIP_DOTS)) as $file) {
             \assert($file instanceof \SplFileInfo);
-            // removed-ids.php and *.meta* merely list removed/known ids and resources.
-            if (!$file->isFile() || 'removed-ids.php' === $file->getFilename() || str_contains($file->getFilename(), '.meta')) {
+            // removed-ids.php, *.meta* and the Symfony 8.2 *ContainerCompiler.log merely list removed/known ids,
+            // resources and compiler-pass decisions (they name services that were removed), not compiled code.
+            if (!$file->isFile() || 'removed-ids.php' === $file->getFilename() || str_contains($file->getFilename(), '.meta') || str_ends_with($file->getFilename(), 'ContainerCompiler.log')) {
                 continue;
             }
             $contents = (string) file_get_contents($file->getPathname());
