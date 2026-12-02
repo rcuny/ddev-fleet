@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-02
+
+### Fixed
+- **FLE-382: Symfony 8.2 compatibility**: `symfony/expression-language` is now a runtime dependency (security-bundle 8.2 needs it in the prod container), and descriptions with commas in `openapi.yaml` flow mappings are quoted (the 8.2 YAML parser rejects them).
+
+### Dependencies
+- Renovate: Symfony 8.2 (#344)
+- Renovate: Renovate image v45 (#343)
+
 ## [1.16.1] - 2026-12-02
 
 ### Dependencies
@@ -1778,7 +1787,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/rcuny/ddev-fleet/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/rcuny/ddev-fleet/compare/v1.15.0...v1.15.1
