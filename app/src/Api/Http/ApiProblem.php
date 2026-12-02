@@ -87,6 +87,12 @@ final class ApiProblem extends \RuntimeException implements HttpExceptionInterfa
         return new self(503, $code, $detail);
     }
 
+    /** FLE-385: the same Idempotency-Key arrived with another operation, path, body or If-Match. */
+    public static function keyReused(): self
+    {
+        return new self(422, 'idempotency_key_reused', 'This Idempotency-Key was already used for a different request. Use a new key, or repeat the original request exactly.');
+    }
+
     public static function ifMatchRequired(): self
     {
         return new self(428, 'if_match_required', 'Destroying needs an If-Match header with the instance\'s created_at, so a stale id never removes a newer instance.');

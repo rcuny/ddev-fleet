@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Fleet\Jobs;
 
 use App\Domain\ApiCall\ApiCallRepository;
+use App\Domain\ApiIdempotency\ApiIdempotencyKey;
+use App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository;
 use App\Domain\Job\JobRepository;
 use App\Fleet\FleetPaths;
 use Psr\Clock\ClockInterface;
@@ -21,6 +23,7 @@ final readonly class JobPruner
         private FleetPaths $paths,
         private ClockInterface $clock,
         private ApiCallRepository $apiCalls,
+        private ApiIdempotencyKeyRepository $idempotencyKeys,
     ) {
     }
 
@@ -36,6 +39,9 @@ final readonly class JobPruner
 
         // Terminal-input evidence (FLE-286) follows the same retention.
         $this->apiCalls->pruneBefore($before);
+
+        // FLE-385: an Idempotency-Key lives 24 hours whatever the job retention is.
+        $this->idempotencyKeys->pruneBefore($this->clock->now()->modify(\sprintf('-%d hours', ApiIdempotencyKey::TTL_HOURS)));
 
         $instanceOf = $this->jobs->finishedBefore($before);
         $deleted = $this->jobs->pruneFinishedBefore($before);
