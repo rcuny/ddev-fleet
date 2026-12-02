@@ -304,7 +304,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/InstanceId"}
         - {name: pane, in: query, description: "tty1 or tty2 (the sidebar and the general window are never readable).", schema: {type: string, enum: [tty1, tty2], default: tty2}}
-        - {name: lines, in: query, description: Last N lines, 1 to 200., schema: {type: integer, minimum: 1, maximum: 200, default: 40}}
+        - {name: lines, in: query, description: "Last N lines, 1 to 200.", schema: {type: integer, minimum: 1, maximum: 200, default: 40}}
       responses:
         "400": {$ref: "#/components/responses/Problem"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -543,7 +543,7 @@ paths:
       x-scope: read
       parameters:
         - {$ref: "#/components/parameters/JobId"}
-        - {name: offset, in: query, description: Byte offset, 0 or more., schema: {type: integer, minimum: 0, default: 0}}
+        - {name: offset, in: query, description: "Byte offset, 0 or more.", schema: {type: integer, minimum: 0, default: 0}}
       responses:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -613,7 +613,7 @@ components:
   securitySchemes:
     bearer: {type: http, scheme: bearer, description: "Service token, `flt_...`."}
   parameters:
-    Limit: {name: limit, in: query, description: Page size, 1 to 200., schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    Limit: {name: limit, in: query, description: "Page size, 1 to 200.", schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
     Cursor: {name: cursor, in: query, description: Opaque; take it from `next_cursor`., schema: {type: string}}
     InstanceId: {name: id, in: path, required: true, schema: {type: string}}
     JobId: {name: id, in: path, required: true, schema: {type: integer}}
