@@ -231,7 +231,7 @@ pipelines:
           # Renovate's own bitbucket-pipelines manager bumps this tag.
           # No pipeline cache on purpose: a daily run on one small repo is
           # cheap, and the image runs as a non-root user (cache dir ownership).
-          image: renovate/renovate:44
+          image: renovate/renovate:45
           script:
             - RENOVATE_CONFIG_FILE="$BITBUCKET_CLONE_DIR/renovate-config.json" RENOVATE_REPOSITORIES="$BITBUCKET_REPO_FULL_NAME" renovate
 
@@ -252,7 +252,7 @@ pipelines:
             - renovate-requested.flag
       - step:
           name: Renovate (when requested)
-          image: renovate/renovate:44
+          image: renovate/renovate:45
           script:
             - |
               if [ ! -f renovate-requested.flag ]; then
