@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-02
+
+### Dependencies
+- Renovate: php >=8.4.3 (#342)
+- Renovate: Symfony 8.1.12 security fixes (#341)
+
 ## [1.16.0] - 2026-12-01
 
 ### Added
@@ -1772,7 +1778,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...HEAD
+[1.16.1]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/rcuny/ddev-fleet/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/rcuny/ddev-fleet/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/rcuny/ddev-fleet/compare/v1.14.3...v1.15.0
