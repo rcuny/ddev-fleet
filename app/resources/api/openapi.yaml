@@ -353,7 +353,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: "Conflict: pane_not_agent (a shell is in the foreground) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
+          description: "Conflict: pane_not_agent (a shell is in the foreground; the problem carries `detected` with pane_command and reason) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
           content:
             application/problem+json:
               schema:

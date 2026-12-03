@@ -123,7 +123,7 @@ final readonly class TerminalWriteController
         if (!$target->isAgent()) {
             $this->deny($token->tokenId(), $token->getUserIdentifier(), 'pane_not_agent', $id.' '.$paneName.' foreground='.self::safe($target->command), $ip);
 
-            throw ApiProblem::conflict('pane_not_agent', 'The pane is not running the agent; terminal input is only sent to an agent, never to a shell.');
+            throw new ApiProblem(409, 'pane_not_agent', 'The pane is not running the agent; terminal input is only sent to an agent, never to a shell.', [], ['detected' => ['pane_command' => $target->command, 'reason' => $target->detail]]);
         }
 
         $limited = $this->tmux->usageLimitOfAgent($target);

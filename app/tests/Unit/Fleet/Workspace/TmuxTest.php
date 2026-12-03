@@ -457,6 +457,33 @@ final class TmuxTest extends TestCase
         self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
+    public function testBusyAgentWithAnOrphanedChildInItsGroupIsAccepted(): void
+    {
+        // FLE-390: a program whose parent exited is reparented to init but stays in the agent's group while the agent works.
+        $this->paneWindow();
+        $ps = self::PS_CLAUDE
+            ."   3000     1  1953  1953 pts/0    node         node /tmp/mcp.js\n"
+            ."   3001  3000  1953  1953 pts/0    git          git status\n";
+        $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
+
+        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+
+        self::assertTrue($pane?->isAgent());
+        self::assertNull($pane->detail);
+    }
+
+    public function testAnOrphanedShellInTheGroupIsStillRefusedAndTheReasonIsReported(): void
+    {
+        $this->paneWindow();
+        $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE."   3100     1  1953  1953 pts/0    bash         bash\n"));
+
+        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+
+        self::assertFalse($pane?->isAgent());
+        self::assertStringContainsString('pane_current_command=ddev', (string) $pane->detail);
+        self::assertStringContainsString('bash (pid 3100) does not descend from the agent', (string) $pane->detail);
+    }
+
     public function testInteractiveShellUnderTheAgentIsRefused(): void
     {
         // A shell the agent left on the terminal (no -c) would read the text: refused even though claude is above it.
