@@ -190,10 +190,24 @@ final class InstanceDeployFormTest extends AdminTestCase
         self::assertStringContainsString('2 jobs queued.', $this->client->followRedirect()->filter('[data-testid=flashes]')->text());
         self::assertSame(['acme--nn-1', 'acme--nn-2'], $this->instanceIds());
 
+        // Two different submits (the second asks to deploy at the same time, so it is not a double click).
         $this->deploy(['deploy[project]' => 'acme', 'deploy[label]' => 'nn']);
-        $this->deploy(['deploy[project]' => 'acme', 'deploy[label]' => 'nn']);
+        $this->deploy(['deploy[project]' => 'acme', 'deploy[label]' => 'nn', 'deploy[parallel]' => true]);
 
         self::assertSame(['acme--nn', 'acme--nn-1', 'acme--nn-2', 'acme--nn-3'], $this->instanceIds());
+    }
+
+    public function testASecondIdenticalSubmitRightAfterTheFirstDoesNotDeployAgain(): void
+    {
+        $this->deploy(['deploy[project]' => 'acme', 'deploy[label]' => 'dbl']);
+        self::assertResponseStatusCodeSame(303);
+        $first = $this->client->getResponse()->headers->get('Location');
+
+        $this->deploy(['deploy[project]' => 'acme', 'deploy[label]' => 'dbl']);
+
+        self::assertResponseStatusCodeSame(303);
+        self::assertSame($first, $this->client->getResponse()->headers->get('Location'));
+        self::assertSame(['acme--dbl'], $this->instanceIds());
     }
 
     public function testDeployingAtTheSameTimeIsAccepted(): void

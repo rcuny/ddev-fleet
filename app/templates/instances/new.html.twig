@@ -28,7 +28,7 @@
                 </div>
                 {{ form_row(form.parallel) }}
                 <div class="flex flex-col gap-2 md:flex-row">
-                    {{ form_widget(form.save, {attr: {class: 'w-full md:w-auto'}}) }}
+                    {{ form_widget(form.save, {attr: {class: 'w-full md:w-auto', 'data-busy-target': 'button'}}) }}
                     <twig:Button as="a" href="{{ path('instances') }}" variant="outline" class="h-11 w-full md:h-8 md:w-auto">Cancel</twig:Button>
                 </div>
             {{ form_end(form) }}

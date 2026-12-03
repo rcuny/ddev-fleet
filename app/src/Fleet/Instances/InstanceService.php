@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Fleet\Instances;
 
+use App\Api\Write\IdempotencyClaim;
+use App\Domain\ApiIdempotency\ApiIdempotencyKey;
+use App\Domain\ApiIdempotency\ApiIdempotencyKeyRepository;
 use App\Domain\Instance\Instance;
 use App\Domain\Instance\InstanceRepository;
 use App\Domain\Instance\InstanceState;
@@ -31,6 +34,10 @@ use Psr\Clock\ClockInterface;
  *
  * Job params (read by the job types): deploy `{branch, template, label, requestedLabel, force}`; start and stop
  * `{timeout, retryPortConflict}`; redeploy adds `{template, force}`; destroy `{}`.
+ *
+ * FLE-385: an optional {@see IdempotencyClaim} stores the API's `Idempotency-Key` row in the same flush as the job. A
+ * request that loses the race on the unique (token, key) index throws {@see IdempotentReplay} with the winner's row,
+ * and the caller answers from that job; the loser's instance and job roll back with its flush.
  */
 final class InstanceService
 {
@@ -49,6 +56,7 @@ final class InstanceService
         private readonly DiskHeadroom $headroom,
         private readonly InstanceHostnames $hostnames,
         private readonly ClockInterface $clock,
+        private readonly ApiIdempotencyKeyRepository $keys,
     ) {
     }
 
@@ -58,8 +66,9 @@ final class InstanceService
      * @throws ValidationFailed
      * @throws NotFound
      * @throws Refused
+     * @throws IdempotentReplay
      */
-    public function requestDeploy(DeployInput $in, JobTrigger $trigger, string $by): array
+    public function requestDeploy(DeployInput $in, JobTrigger $trigger, string $by, ?IdempotencyClaim $claim = null): array
     {
         $project = $this->projects->findByName($in->project) ?? throw NotFound::project($in->project);
         [$branch, $template, $base] = $this->deployChoices($project, $in);
@@ -69,13 +78,19 @@ final class InstanceService
 
         for ($attempt = 1;; ++$attempt) {
             try {
-                return $this->createDeployJobs($in, $trigger, $by, $branch, $template, $base);
+                return $this->createDeployJobs($in, $trigger, $by, $branch, $template, $base, $claim);
             } catch (LabelTaken) {
+                // The failed flush closed the entity manager; a fresh one sees the winner's row. A key twin is no label clash.
+                if (null === $claim) {
+                    $this->registry->resetManager();
+                }
+                $replay = $this->replayOf($claim);
+                if (null !== $replay) {
+                    throw $replay;
+                }
                 if ($attempt >= self::LABEL_ATTEMPTS) {
                     throw new Refused('Another request took the same label at the same time: try again.');
                 }
-                // The failed flush closed the entity manager; a fresh one sees the winner's row.
-                $this->registry->resetManager();
             }
         }
     }
@@ -88,8 +103,9 @@ final class InstanceService
      * @throws ValidationFailed
      * @throws NotFound
      * @throws Refused          when any selected instance has a queued or running job: nothing is created then
+     * @throws IdempotentReplay
      */
-    public function request(string $op, Selector $selector, OperationOptions $options, JobTrigger $trigger, string $by): array
+    public function request(string $op, Selector $selector, OperationOptions $options, JobTrigger $trigger, string $by, ?IdempotencyClaim $claim = null): array
     {
         if (!\in_array($op, ['start', 'stop', 'redeploy', 'destroy'], true)) {
             throw new \InvalidArgumentException('Unknown operation.');
@@ -126,10 +142,11 @@ final class InstanceService
         foreach ($jobs as $job) {
             $this->em->persist($job);
         }
+        $this->attachKey($claim, $jobs[0] ?? null);
         try {
             $this->em->flush();
         } catch (UniqueConstraintViolationException) {
-            throw self::busyAtTheSameTime();
+            throw $this->replayOf($claim) ?? self::busyAtTheSameTime();
         }
         foreach ($jobs as $job) {
             $this->jobService->enqueue($job);
@@ -143,8 +160,9 @@ final class InstanceService
      *
      * @throws NotFound
      * @throws Refused
+     * @throws IdempotentReplay
      */
-    public function retry(int $jobId, JobTrigger $trigger, string $by): Job
+    public function retry(int $jobId, JobTrigger $trigger, string $by, ?IdempotencyClaim $claim = null): Job
     {
         $failed = $this->jobs->find($jobId) ?? throw NotFound::job($jobId);
         $this->jobService->assertRetryable($failed);
@@ -168,9 +186,9 @@ final class InstanceService
         // The state change is flushed together with the new job (JobService::retry persists it), so a request that
         // loses the race for the instance changes nothing.
         try {
-            return $this->jobService->retry($failed, $by, $trigger);
+            return $this->jobService->retry($failed, $by, $trigger, fn (Job $job) => $this->attachKey($claim, $job));
         } catch (UniqueConstraintViolationException) {
-            throw self::busyAtTheSameTime();
+            throw $this->replayOf($claim) ?? self::busyAtTheSameTime();
         }
     }
 
@@ -187,6 +205,30 @@ final class InstanceService
         if ([] !== $locked) {
             throw new Refused(1 === \count($locked) ? \sprintf('Instance %s is protected; remove the protection on its page first. Nothing was destroyed.', $locked[0]) : \sprintf('Instances %s are protected; remove the protection on their pages first. Nothing was destroyed.', implode(', ', $locked)), 0, Refused::PROTECTED);
         }
+    }
+
+    /** Schedules the key row for the flush that stores $job (no claim, no row). */
+    private function attachKey(?IdempotencyClaim $claim, ?Job $job): void
+    {
+        if (null !== $claim && null !== $job) {
+            $this->keys->dropExpired($claim->tokenId, $claim->key, $this->clock->now());
+            $this->em->persist(new ApiIdempotencyKey($claim->tokenId, $claim->key, $claim->operation, $claim->fingerprint, $job, $this->clock->now()));
+        }
+    }
+
+    /**
+     * After a failed flush: the winner's key row when the violation was the key's index, else null. Resets the closed
+     * entity manager (only when a claim is in play, otherwise the caller decides).
+     */
+    private function replayOf(?IdempotencyClaim $claim): ?IdempotentReplay
+    {
+        if (null === $claim) {
+            return null;
+        }
+        $this->registry->resetManager();
+        $row = $this->keys->findFresh($claim->tokenId, $claim->key, $this->clock->now());
+
+        return null === $row ? null : new IdempotentReplay($row);
     }
 
     private static function busyAtTheSameTime(): Refused
@@ -239,7 +281,7 @@ final class InstanceService
      *
      * @throws LabelTaken
      */
-    private function createDeployJobs(DeployInput $in, JobTrigger $trigger, string $by, string $branch, string $template, string $base): array
+    private function createDeployJobs(DeployInput $in, JobTrigger $trigger, string $by, string $branch, string $template, string $base, ?IdempotencyClaim $claim): array
     {
         $project = $this->projects->findByName($in->project) ?? throw NotFound::project($in->project);
         $taken = $this->takenIds();
@@ -271,6 +313,7 @@ final class InstanceService
         foreach ($jobs as $job) {
             $this->em->persist($job);
         }
+        $this->attachKey($claim, $jobs[0] ?? null);
         $this->instances->createMany($instances);
         foreach ($jobs as $job) {
             $this->jobService->enqueue($job);

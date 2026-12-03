@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-02
+
+### Fixed
+- **FLE-382: Symfony 8.2 compatibility**: `symfony/expression-language` is now a runtime dependency (security-bundle 8.2 needs it in the prod container), and descriptions with commas in `openapi.yaml` flow mappings are quoted (the 8.2 YAML parser rejects them).
+
+### Dependencies
+- Renovate: Symfony 8.2 (#344)
+- Renovate: Renovate image v45 (#343)
+
+## [1.16.1] - 2026-12-02
+
+### Dependencies
+- Renovate: php >=8.4.3 (#342)
+- Renovate: Symfony 8.1.12 security fixes (#341)
+
+## [1.16.0] - 2026-12-01
+
+### Added
+- **FLE-385: `Idempotency-Key` on the API's single-job writes.** Deploy, redeploy, start, stop, destroy and job retry accept an optional `Idempotency-Key` header (a UUID is recommended). The same key and request from the same token within 24 hours answers `202` with the first job and `Idempotent-Replayed: true`, so a lost response or a timeout can be retried without deploying a second instance; the same key with another body, path or `If-Match` is `422 idempotency_key_reused`, and a malformed key is `400 invalid_idempotency_key`. A replay is audited as `api.replay`. Requests without the header behave as before; `destroy-batch` ignores it.
+
+### Fixed
+- **FLE-385: the API reference no longer says a repeated deploy answers `409`.** A repeated deploy always creates another instance (`label-1`); the "Replays" section now says so.
+
+- **FLE-387: a double click on the web deploy form no longer deploys twice.** The Deploy button is disabled once the form is sent, and a second identical submit from the same session within 5 seconds gets the first one's answer instead of creating an instance with a `-1` suffix.
+
 ## [1.15.1] - 2026-11-25
 
 ### Changed
@@ -1762,7 +1787,10 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...v1.17.0
+[1.16.1]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...v1.16.1
+[1.16.0]: https://github.com/rcuny/ddev-fleet/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/rcuny/ddev-fleet/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/rcuny/ddev-fleet/compare/v1.14.3...v1.15.0
 [1.14.3]: https://github.com/rcuny/ddev-fleet/compare/v1.14.2...v1.14.3
