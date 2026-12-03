@@ -242,6 +242,11 @@ final class ApiTerminalWriteTest extends AdminTestCase
         $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'rm -rf ~']);
 
         self::assertResponseStatusCodeSame(409);
+        // FLE-390: the refusal says what was detected.
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('pane_not_agent', $body['code'] ?? null);
+        self::assertSame($command, $body['detected']['pane_command'] ?? null);
+        self::assertArrayHasKey('reason', $body['detected']);
         self::assertSame(0, $this->sendCalls());
         self::assertSame([], $this->evidence());
         self::assertContains('api.denied', array_column($this->audit(), 0));

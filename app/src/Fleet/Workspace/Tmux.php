@@ -308,9 +308,10 @@ final readonly class Tmux
             return null;
         }
 
-        $effective = $this->effectiveForeground($instanceId, $state);
+        $why = null;
+        $effective = $this->effectiveForeground($instanceId, $state, $why);
 
-        return new AgentPane($target->id, $effective['display'] ?? $state['command'], $effective['command'] ?? null);
+        return new AgentPane($target->id, $effective['display'] ?? $state['command'], $effective['command'] ?? null, null === $effective ? self::detail($state, $why) : null);
     }
 
     /**
@@ -500,21 +501,27 @@ final readonly class Tmux
      *
      * @return array{command: string, display: string}|null
      */
-    private function effectiveForeground(string $instanceId, array $state): ?array
+    private function effectiveForeground(string $instanceId, array $state, ?string &$why = null): ?array
     {
         if (\in_array($state['command'], self::AGENTS, true)) {
             return ['command' => $state['command'], 'display' => $state['command']];
         }
         if ('ddev' !== $state['command']) {
+            $why = 'the pane foreground is not the agent or ddev';
+
             return null;
         }
         try {
             $exec = $this->hostDdevExec($state['pid']);
             if (null === $exec) {
+                $why = 'the pane foreground is not a ddev exec of the agent';
+
                 return null;
             }
-            $command = $this->containerForeground($instanceId, $exec['service'], $exec['command']);
+            $command = $this->containerForeground($instanceId, $exec['service'], $exec['command'], $why);
         } catch (\Throwable) {
+            $why = 'the pane could not be inspected';
+
             return null;
         }
 
@@ -596,10 +603,12 @@ final readonly class Tmux
      *
      * @param list<string> $hostCommand
      */
-    private function containerForeground(string $instanceId, string $service, array $hostCommand): ?string
+    private function containerForeground(string $instanceId, string $service, array $hostCommand, ?string &$why = null): ?string
     {
         $needle = self::normalise(implode(' ', $hostCommand));
         if ('' === $needle) {
+            $why = 'no agent command to look for';
+
             return null;
         }
         $result = $this->runner->run(
@@ -610,6 +619,8 @@ final readonly class Tmux
             self::DOCKER_TIMEOUT,
         );
         if (!$result->isSuccess()) {
+            $why = 'the container process list could not be read';
+
             return null;
         }
         $procs = [];
@@ -623,6 +634,8 @@ final readonly class Tmux
             static fn (array $p): bool => 0 === $p['ppid'] && 1 !== $p['pid'] && '?' !== $p['tty'] && str_contains($p['args'], $needle),
         ));
         if (1 !== \count($sessions) || $sessions[0]['tpgid'] <= 0) {
+            $why = \sprintf('%d terminal sessions carry the agent command (exactly 1 is needed)', \count($sessions));
+
             return null;
         }
         $session = $sessions[0];
@@ -633,21 +646,86 @@ final readonly class Tmux
         $parents = array_column($group, 'ppid');
         $leaves = array_filter($group, static fn (array $p): bool => !\in_array($p['pid'], $parents, true));
         if ([] === $leaves) {
+            $why = 'the foreground process group has no leaf process';
+
             return null;
         }
         $byPid = array_column($group, null, 'pid');
+        $allPids = array_column($procs, 'pid');
+        // FLE-390: the agent itself, when it is in the foreground group.
+        $groupAgent = null;
+        foreach ($group as $member) {
+            if (\in_array($member['comm'], self::AGENTS, true)) {
+                $groupAgent = $member['comm'];
+                break;
+            }
+        }
         $command = null;
         foreach ($leaves as $leaf) {
             // FLE-361: an agent's own children (background shells, subagent commands) stay in its process group, so a leaf
             // counts when it is an agent or descends, inside the group, from one. A shell with no agent above it fails.
             $agent = self::agentAncestor($leaf, $byPid);
-            if (null === $agent || (\in_array($leaf['comm'], self::SHELLS, true) && !self::runsCommand($leaf['args']))) {
+            if (null === $agent && null !== $groupAgent && !\in_array($leaf['comm'], self::SHELLS, true) && self::orphanedChain($leaf, $byPid, $allPids)) {
+                // FLE-390: a program the agent started whose parent has exited (reparented to init) stays in the agent's group
+                // while the agent is busy. It is not a shell, so it cannot read the text: it does not hide the agent.
+                $agent = $groupAgent;
+            }
+            if (null === $agent) {
+                $why = \sprintf('foreground process %s (pid %d) does not descend from the agent', self::label($leaf['comm']), $leaf['pid']);
+
+                return null;
+            }
+            if (\in_array($leaf['comm'], self::SHELLS, true) && !self::runsCommand($leaf['args'])) {
+                $why = \sprintf('an interactive shell (pid %d) runs in the agent foreground group', $leaf['pid']);
+
                 return null;
             }
             $command = $agent;
         }
 
         return $command;
+    }
+
+    /**
+     * What the gate saw, for the 409 body: the pane's foreground command and pid and the reason, reduced to harmless characters.
+     *
+     * @param array{window: string, command: string, dead: bool, pid: string} $state
+     */
+    private static function detail(array $state, ?string $why): string
+    {
+        return \sprintf('pane_current_command=%s pane_pid=%s: %s', self::label($state['command']), self::label($state['pid']), self::label($why ?? 'no agent found', ' ()=,-'));
+    }
+
+    private static function label(string $value, string $extra = ''): string
+    {
+        return substr((string) preg_replace('/[^A-Za-z0-9._'.preg_quote($extra, '/').']/', '?', $value), 0, 120);
+    }
+
+    /**
+     * Whether the chain of parents above $proc, followed through the foreground group, ends at a process whose parent is gone
+     * (reparented to init or not in the list) and no shell sits on the chain.
+     *
+     * @param array{pid: int, ppid: int, comm: string}             $proc
+     * @param array<int, array{pid: int, ppid: int, comm: string}> $group
+     * @param list<int>                                            $allPids
+     */
+    private static function orphanedChain(array $proc, array $group, array $allPids): bool
+    {
+        $seen = [];
+        while (!isset($seen[$proc['pid']])) {
+            if (\in_array($proc['comm'], self::SHELLS, true)) {
+                return false;
+            }
+            $seen[$proc['pid']] = true;
+            if (isset($group[$proc['ppid']])) {
+                $proc = $group[$proc['ppid']];
+                continue;
+            }
+
+            return 1 === $proc['ppid'] || !\in_array($proc['ppid'], $allPids, true);
+        }
+
+        return false;
     }
 
     /** Whether a shell's arguments carry `-c` (alone or in a short-option cluster such as `-lc`) before its command. */
