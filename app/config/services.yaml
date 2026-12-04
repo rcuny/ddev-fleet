@@ -193,6 +193,11 @@ services:
         arguments:
             $file: '%env(resolve:FLEET_HOME)%/drift-report.json'
 
+    # FLE-396: the build cache purge reads the free space of the root filesystem before and after.
+    App\Fleet\Host\Docker\BuildCache:
+        arguments:
+            $rootPath: '/'
+
     # Callers type-hint Applier; the one implementation runs `sudo -n apply <target>` through the CommandRunner (a
     # recording runner in dev/test, so nothing privileged runs there).
     App\Fleet\System\Applier:

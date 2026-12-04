@@ -35,6 +35,7 @@ final class HostSettingsMatrixTest extends HostPageTestCase
         'hardening' => 'Hardening',
         'drift' => 'Drift',
         'backups' => 'Backups',
+        'docker' => 'Docker',
     ];
 
     /**
