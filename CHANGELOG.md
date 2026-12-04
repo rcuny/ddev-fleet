@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-04
+
+### Changed
+- **FLE-395: docs: how to start an agent so terminal input works.** The API reference says which pane foregrounds the terminal write accepts (`claude`, `ddev exec claude ...`), that a DDEV custom command such as `ddev claude` is refused with `409 pane_not_agent`, and that the template does not matter.
+
+### Fixed
+- **FLE-395: `terminal-send` refused an agent started with `ddev exec claude`** when the container session line was longer than 80 columns. The container `ps` call now uses `-ww`, so DDEV's `bash -c set -eu && ( claude ... )` wrapper line is read in full.
+
 ## [1.18.0] - 2026-12-04
 
 ### Fixed
@@ -1798,7 +1806,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...HEAD
+[1.18.1]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...v1.18.1
 [1.18.0]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...v1.16.1
