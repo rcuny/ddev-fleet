@@ -107,6 +107,8 @@ final class ListCommand extends Command
             'project' => $i->project()->name(),
             'state' => $i->state()->value,
             'branch' => $i->branch(),
+            'deployedBranch' => $i->deployedBranch(),
+            'detached' => $i->isDetached(),
             'template' => $i->templateName(),
             'head' => $i->headSha(),
             'ramMib' => $i->ramMib(),

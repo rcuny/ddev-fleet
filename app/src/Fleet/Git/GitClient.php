@@ -172,6 +172,21 @@ final readonly class GitClient
     }
 
     /**
+     * The checked-out branch of a checkout: its name, an empty string on a detached HEAD, null when git cannot be read
+     * (no checkout, error, timeout). Never throws.
+     */
+    public function currentBranch(string $dir): ?string
+    {
+        try {
+            $result = $this->runner->run(['git', 'branch', '--show-current'], $dir, [], null, self::HEAD_TIMEOUT);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $result->isSuccess() ? trim($result->stdout) : null;
+    }
+
+    /**
      * The local branches of a checkout, the checked-out one flagged; an empty list when they cannot be read. Never throws.
      *
      * @return list<array{name: string, current: bool}>

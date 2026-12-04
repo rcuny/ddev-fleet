@@ -353,7 +353,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: "Conflict: pane_not_agent (a shell is in the foreground) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
+          description: "Conflict: pane_not_agent (a shell is in the foreground; the problem carries `detected` with pane_command and reason) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
           content:
             application/problem+json:
               schema:
@@ -743,13 +743,15 @@ components:
         finished_at: {type: [string, "null"], format: date-time}
     Instance:
       type: object
-      required: [id, project, label, state, branch, template, head, ram_mib, requested_by, url, created_at, deployed_at, last_observed_at, protected, busy]
+      required: [id, project, label, state, branch, deployed_branch, detached, template, head, ram_mib, requested_by, url, created_at, deployed_at, last_observed_at, protected, busy]
       properties:
         id: {type: string}
         project: {type: string}
         label: {type: string}
         state: {$ref: "#/components/schemas/InstanceState"}
-        branch: {type: string}
+        branch: {type: string, description: "The branch checked out now. Reconciled with the live checkout by a background pass every 5 minutes (the API itself reads the database only), so a `git checkout` made inside the instance shows up here; a detached HEAD keeps the last known branch."}
+        deployed_branch: {type: [string, "null"], description: "The branch the last deploy checked out; null until the first deploy or reconciliation. Differs from `branch` when the checkout was moved outside Fleet."}
+        detached: {type: boolean, description: "True when the checkout is on a detached HEAD."}
         template: {type: string}
         head: {type: [string, "null"]}
         ram_mib: {type: [integer, "null"]}

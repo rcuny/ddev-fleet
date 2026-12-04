@@ -297,6 +297,7 @@ final class DeployWorkflow
 
         // 10.
         $instance->markDeployed($this->clock->now());
+        $instance->recordDeployedBranch($instance->branch());
         $instance->changeState(InstanceState::Running, $this->clock->now());
         $head = $this->git->head($dir);
         $instance->recordHead('' === $head ? null : $head);

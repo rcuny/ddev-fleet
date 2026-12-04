@@ -98,6 +98,8 @@ final readonly class InstanceController
             'label' => $i->label(),
             'state' => $i->state()->value,
             'branch' => $i->branch(),
+            'deployed_branch' => $i->deployedBranch(),
+            'detached' => $i->isDetached(),
             'template' => $i->templateName(),
             'head' => $i->headSha(),
             'ram_mib' => $i->ramMib(),
