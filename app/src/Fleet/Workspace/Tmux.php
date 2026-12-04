@@ -601,6 +601,9 @@ final readonly class Tmux
      * group must have at least one leaf (a member without a child in the group) and every leaf must be an agent or descend,
      * within the group, from an agent (its background shells, FLE-361).
      *
+     * `ps -ww` is required: without a tty procps cuts each line at 80 columns, and DDEV's `bash -c set -eu && ( ... )`
+     * wrapper line then loses the host command (FLE-395).
+     *
      * @param list<string> $hostCommand
      */
     private function containerForeground(string $instanceId, string $service, array $hostCommand, ?string &$why = null): ?string
@@ -612,7 +615,7 @@ final readonly class Tmux
             return null;
         }
         $result = $this->runner->run(
-            ['docker', 'exec', 'ddev-'.$instanceId.'-'.$service, 'ps', '-eo', 'pid=,ppid=,pgid=,tpgid=,tty=,comm=,args='],
+            ['docker', 'exec', 'ddev-'.$instanceId.'-'.$service, 'ps', '-ww', '-eo', 'pid=,ppid=,pgid=,tpgid=,tty=,comm=,args='],
             null,
             [],
             null,
