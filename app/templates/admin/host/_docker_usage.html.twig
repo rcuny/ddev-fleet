@@ -1,0 +1,20 @@
+<turbo-frame id="docker-usage" data-testid="docker-usage">
+    {% if error %}
+        <p class="text-signal-darker dark:text-signal" data-testid="docker-usage-error">{{ error }}</p>
+    {% else %}
+        <dl class="grid gap-4 sm:grid-cols-3">
+            <div data-testid="docker-cache-size">
+                <dt class="text-sm text-ink-muted">Build cache</dt>
+                <dd><strong>{{ usage.size }}</strong></dd>
+            </div>
+            <div data-testid="docker-cache-reclaimable">
+                <dt class="text-sm text-ink-muted">Reclaimable</dt>
+                <dd><strong>{{ usage.reclaimable }}</strong></dd>
+            </div>
+            <div data-testid="docker-disk-free">
+                <dt class="text-sm text-ink-muted">Free on /</dt>
+                <dd><strong>{{ usage.freeBytes is null ? 'unknown' : usage.freeBytes|bytes }}</strong>{% if usage.totalBytes %} of {{ usage.totalBytes|bytes }}{% endif %}</dd>
+            </div>
+        </dl>
+    {% endif %}
+</turbo-frame>

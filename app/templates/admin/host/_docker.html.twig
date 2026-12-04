@@ -1,0 +1,29 @@
+{% set d = docker %}
+<div class="grid gap-4" data-testid="host-tab-docker">
+    <twig:Card>
+        <twig:Card:Header>
+            <twig:Card:Title>Docker build cache</twig:Card:Title>
+            <twig:Card:Description>The cache of image builds grows without bound on a host that redeploys often. Purging it frees disk space; the next build is slower once.</twig:Card:Description>
+        </twig:Card:Header>
+        <twig:Card:Content class="grid gap-4 text-sm">
+            <turbo-frame id="docker-usage" src="{{ path('settings_docker_usage') }}" loading="lazy" data-testid="docker-usage-frame">
+                <p class="text-ink-muted" data-testid="docker-usage-loading">Reading the build cache size...</p>
+            </turbo-frame>
+
+            <form method="post" action="{{ path('settings_docker_prune') }}" class="grid gap-2" data-testid="docker-prune-form">
+                <input type="hidden" name="_token" value="{{ csrf_token('submit') }}" data-controller="csrf-protection">
+                <twig:Button type="submit" variant="destructive" class="h-11 w-full md:h-8 md:w-auto" disabled="{{ d.active ? 'disabled' : null }}">Purge Docker build cache</twig:Button>
+                {% if not d.recentAuth %}
+                    <p class="text-ink-muted" data-testid="docker-reauth-note">You are asked for your password first, then come back to this tab.</p>
+                {% endif %}
+            </form>
+
+            {% if d.active %}
+                <p data-testid="docker-running">A purge is {{ d.active.status.value }}: <a href="{{ path('job_show', {id: d.active.id}) }}" class="inline-flex min-h-11 items-center underline md:min-h-0">job #{{ d.active.id }}</a> shows its log.</p>
+            {% elseif d.latest %}
+                <p class="text-ink-muted" data-testid="docker-last-job">Last purge: <a href="{{ path('job_show', {id: d.latest.id}) }}" class="inline-flex min-h-11 items-center underline md:min-h-0">job #{{ d.latest.id }}</a>, {{ d.latest.status.value }}, {{ d.latest.createdAt|date('Y-m-d H:i') }} UTC.</p>
+            {% endif %}
+            <p class="text-ink-muted" data-testid="docker-limits">Only the build cache is purged (<code>docker builder prune -a -f</code>). Images, containers and volumes stay, so a stopped project keeps its database. From a shell: <code class="break-all">sudo fleet fleet:host:prune-build-cache [--dry-run]</code>.</p>
+        </twig:Card:Content>
+    </twig:Card>
+</div>

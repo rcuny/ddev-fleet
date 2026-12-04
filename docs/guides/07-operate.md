@@ -41,9 +41,15 @@ Fleet reserves some CPU threads for the system, caps the number of instances, an
 | Certificates | **Host settings, Certificates** tab (a banner appears when something is wrong) |
 | Certificate status from a shell | `fleet host:tls-status` (exit 0 ok, 1 warning, 2 error) |
 | Worker logs | `journalctl -u fleet-worker@1 -n 50` |
-| Disk | Free space where `/srv/fleet` lives (assets, instances, backups) |
+| Disk | Free space where `/srv/fleet` lives (assets, instances, backups); **Host settings, Docker** shows the Docker build cache and the free space on `/` |
 | Failed jobs | `fleet job:list --status=failed` |
 | Updates | `fleet upgrade --check` |
+
+## Free disk space: purge the Docker build cache
+
+The build cache grows without bound on a host that redeploys often (hundreds of GB over time). **Host settings, Docker** shows its size and what is reclaimable, and **Purge Docker build cache** runs `docker builder prune -a -f` as a job with a live log (free space before and after, and Docker's "Total reclaimed"). You are asked for your password first; only one purge runs at a time. The next image build is slower once.
+
+Only the build cache is purged: images, containers and volumes stay, so a stopped project keeps its database. From a shell, `sudo fleet host:prune-build-cache --dry-run` prints the reclaimable size and `sudo fleet host:prune-build-cache` purges.
 
 ## Everyday commands
 

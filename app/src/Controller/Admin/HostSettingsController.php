@@ -16,6 +16,9 @@ use App\Fleet\Host\Capacity\HostCapacity;
 use App\Fleet\Host\Capacity\HostHardwareProbe;
 use App\Fleet\Host\Capacity\UnslicedInstances;
 use App\Fleet\Host\ClaudeTokenRule;
+use App\Fleet\Host\Docker\BuildCache;
+use App\Fleet\Host\Docker\BuildCachePurge;
+use App\Fleet\Host\Docker\BuildCacheUnavailable;
 use App\Fleet\Host\Drift\DriftService;
 use App\Fleet\Host\GitIdentityRule;
 use App\Fleet\Host\HostSecrets;
@@ -82,6 +85,7 @@ final class HostSettingsController extends AbstractController
         'hardening' => 'Hardening',
         'drift' => 'Drift',
         'backups' => 'Backups',
+        'docker' => 'Docker',
     ];
 
     public function __construct(
@@ -109,6 +113,8 @@ final class HostSettingsController extends AbstractController
         private readonly \App\Fleet\Host\Docker\DockerSocketCheck $dockerSocket,
         private readonly \App\Fleet\Host\Docker\ToolVersions $toolVersions,
         private readonly \App\Fleet\Isolation\IsolationStatus $isolationStatus,
+        private readonly BuildCache $buildCache,
+        private readonly BuildCachePurge $buildCachePurge,
     ) {
     }
 
@@ -508,6 +514,51 @@ final class HostSettingsController extends AbstractController
         return $this->redirectToRoute('job_show', ['id' => $job->id()], Response::HTTP_SEE_OTHER);
     }
 
+    /**
+     * The build cache size, read by `docker system df` (slow on a busy host), so the Docker tab loads it in a lazy
+     * Turbo frame and the page itself stays fast (FLE-396).
+     */
+    #[Route('/admin/host/docker/usage', name: 'settings_docker_usage', methods: ['GET'])]
+    public function dockerUsage(): Response
+    {
+        try {
+            $usage = $this->buildCache->usage();
+            $error = null;
+        } catch (BuildCacheUnavailable $e) {
+            $usage = null;
+            $error = $e->getMessage();
+        }
+
+        return $this->render('admin/host/_docker_usage.html.twig', ['usage' => $usage, 'error' => $error]);
+    }
+
+    /** Purges the Docker build cache as a job (FLE-396): admins only (the ^/admin rule), CSRF, a recent password. */
+    #[Route('/admin/host/docker/prune-build-cache', name: 'settings_docker_prune', methods: ['POST'])]
+    public function pruneBuildCache(Request $request): Response
+    {
+        if (null === $host = $this->settings->get()) {
+            return $this->notInitialised();
+        }
+        if (!$this->csrfValid($request)) {
+            $this->addFlash('error', 'The request could not be verified. Reload the page and try again.');
+
+            return $this->show('docker', $host)->setStatusCode(Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        if (!$this->reauth->requireRecentAuth()) {
+            return $this->reauth->challenge('host.prune-build-cache', 'host', '/admin/host?tab=docker');
+        }
+        try {
+            $job = $this->buildCachePurge->queue($this->actor());
+        } catch (Refused $refusal) {
+            $this->addFlash('error', $refusal->getMessage());
+
+            return $this->show('docker', $host)->setStatusCode(Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        $this->reauth->close();
+
+        return $this->redirectToRoute('job_show', ['id' => $job->id()], Response::HTTP_SEE_OTHER);
+    }
+
     #[Route('/admin/host/backups/retention', name: 'settings_backup_retention', methods: ['POST'])]
     public function retention(Request $request): Response
     {
@@ -602,7 +653,7 @@ final class HostSettingsController extends AbstractController
         $forms = [];
         foreach (array_keys(self::TABS) as $key) {
             // The certificates, SSH keys and drift tabs have no Symfony form (the keys page posts to SshKeyController).
-            if (\in_array($key, ['certificates', 'ssh', 'drift'], true)) {
+            if (\in_array($key, ['certificates', 'ssh', 'drift', 'docker'], true)) {
                 continue;
             }
             $forms[$key] = ($key === $tab && null !== $submitted ? $submitted : $this->form($key, $host))->createView();
@@ -642,6 +693,11 @@ final class HostSettingsController extends AbstractController
                 'active' => $this->drift->activeJob(),
                 'latest' => $this->drift->latestJob(),
                 'report' => $this->drift->lastReport(),
+            ] : null,
+            'docker' => 'docker' === $tab ? [
+                'active' => $this->buildCachePurge->activeJob(),
+                'latest' => $this->buildCachePurge->latestJob(),
+                'recentAuth' => $this->reauth->requireRecentAuth(),
             ] : null,
             'secrets' => [
                 'claude' => $this->rotation->lastRotated(),
