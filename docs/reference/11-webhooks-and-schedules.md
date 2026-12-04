@@ -92,7 +92,7 @@ A schedule is a cron expression, an action (`redeploy` is the only one) and a ta
 | `2` | Not allowed now (no `--yes`; `run` on a busy or missing instance). |
 | `3` | Not found. |
 
-**Ticker.** The `fleet-scheduler` service ticks every 30 seconds (`systemctl status fleet-scheduler`). Jobs run on the normal worker, so both must be running.
+**Ticker.** The `fleet-scheduler` service ticks every 30 seconds (`systemctl status fleet-scheduler`). Jobs run on the normal worker, so both must be running. The same scheduler runs, every 5 minutes, a background pass that records each instance's live git branch and head (a `git checkout` made inside an instance); no web request reads git. Run it on demand with `fleet instance:sync-git [<id>]`.
 
 **Catch-up.** An occurrence at most 90 seconds old is a normal run. After downtime only the most recent missed occurrence fires, as a `catch-up` run, and only when it is at most 60 minutes old; older ones are `missed`. Resuming a paused schedule or changing its timing never catches up.
 

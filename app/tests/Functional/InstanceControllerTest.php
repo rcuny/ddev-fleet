@@ -101,6 +101,36 @@ final class InstanceControllerTest extends AdminTestCase
         return $this->client->followRedirect()->filter('[data-testid=flashes]')->text();
     }
 
+    public function testListAndDetailShowTheLiveBranchOnceTheScheduledPassRan(): void
+    {
+        $this->seed('acme', [InstanceState::Running]);
+        $em = $this->em();
+        $repo = new InstanceRepository($em);
+        $instance = $repo->find('acme--i1') ?? self::fail();
+        $instance->recordDeployedBranch('develop');
+        $repo->save($instance);
+
+        $dir = self::getContainer()->get(\App\Fleet\FleetPaths::class)->instanceDir('acme--i1');
+        mkdir($dir.'/.git', 0o775, true);
+        $runner = self::getContainer()->get('fleet.test_alias.recording_command_runner');
+        self::assertInstanceOf(RecordingCommandRunner::class, $runner);
+        // A checkout made outside Fleet: what git answers in the instance now.
+        $runner->expect(['git', 'branch', '--show-current'], new CommandResult(0, "feature/live\n", ''));
+        $runner->expect(['git', 'rev-parse', '--short', 'HEAD'], new CommandResult(0, "abc1234\n", ''));
+
+        // Pages read the database only: nothing changes until the scheduled pass (here run by hand) records the checkout.
+        self::assertStringNotContainsString('feature/live', $this->open('/instances/acme--i1')->filter('main')->text());
+        self::getContainer()->get(\App\Fleet\Instances\GitStateReconciler::class)->reconcileAll();
+        $detail = $this->open('/instances/acme--i1');
+        self::assertResponseStatusCodeSame(200);
+        self::assertStringContainsString('feature/live', $detail->filter('main')->text());
+        self::assertStringContainsString('changed outside Fleet', $detail->filter('main')->text());
+
+        $list = $this->open('/instances');
+        self::assertStringContainsString('feature/live', $list->filter('[data-testid=instance-row]')->text());
+        self::assertStringContainsString('changed outside Fleet', $list->filter('[data-testid=instance-row]')->text());
+    }
+
     public function testAdminListShowsEveryInstance(): void
     {
         $this->seed('acme', [InstanceState::Running]);

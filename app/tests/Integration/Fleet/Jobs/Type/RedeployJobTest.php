@@ -64,6 +64,22 @@ final class RedeployJobTest extends InstanceJobTestCase
         self::assertSame('develop', $instance->branch());
     }
 
+    public function testRedeployWithoutBranchDeploysTheBranchCheckedOutNow(): void
+    {
+        // FLE-394: the reconciler stored the live branch (feature/live); the deploy-time one was develop.
+        $instance = $this->instance('main', 'develop', InstanceState::Deploying);
+        $instance->recordDeployedBranch('develop');
+        $instance->changeBranch('feature/live');
+        $this->checkout($instance);
+        $this->saveTemplate('full', ['ddev init']);
+
+        $this->redeploy(['template' => 'full']);
+
+        self::assertContains('feature/live', $this->runner->callsMatching(['git'])[0]->argv);
+        self::assertSame('feature/live', $instance->deployedBranch());
+        self::assertFalse($instance->branchChangedOutsideFleet());
+    }
+
     public function testVanishedTemplateFailsWithoutDestroying(): void
     {
         $instance = $this->instance();

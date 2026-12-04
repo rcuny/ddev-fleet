@@ -39,6 +39,14 @@ class Instance
     #[ORM\Column(type: Types::STRING, length: 200)]
     private string $branch;
 
+    /** FLE-394: the branch the last deploy checked out; `branch` follows the live checkout (GitStateReconciler). */
+    #[ORM\Column(type: Types::STRING, length: 200, nullable: true)]
+    private ?string $deployedBranch = null;
+
+    /** FLE-394: the checkout is on a detached HEAD; `branch` then keeps the last known branch. */
+    #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
+    private bool $detached = false;
+
     #[ORM\Column(type: Types::STRING, length: 16, enumType: InstanceState::class)]
     private InstanceState $state = InstanceState::Deploying;
 
@@ -111,6 +119,22 @@ class Instance
         return $this->branch;
     }
 
+    public function deployedBranch(): ?string
+    {
+        return $this->deployedBranch;
+    }
+
+    public function isDetached(): bool
+    {
+        return $this->detached;
+    }
+
+    /** True when the checkout was moved to another branch outside Fleet since the last deploy. */
+    public function branchChangedOutsideFleet(): bool
+    {
+        return null !== $this->deployedBranch && $this->deployedBranch !== $this->branch;
+    }
+
     public function state(): InstanceState
     {
         return $this->state;
@@ -167,6 +191,17 @@ class Instance
     {
         $this->branch = $branch;
         $this->updatedAt = $now ?? new \DateTimeImmutable();
+    }
+
+    public function recordDeployedBranch(string $branch): void
+    {
+        $this->deployedBranch = $branch;
+        $this->detached = false;
+    }
+
+    public function markDetached(bool $detached): void
+    {
+        $this->detached = $detached;
     }
 
     public function markDeployed(\DateTimeImmutable $at): void
