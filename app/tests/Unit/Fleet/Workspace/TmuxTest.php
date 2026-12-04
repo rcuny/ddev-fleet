@@ -402,7 +402,21 @@ final class TmuxTest extends TestCase
         self::assertNotNull($pane);
         self::assertTrue($pane->isAgent());
         self::assertSame('ddev>claude', $pane->command);
-        self::assertSame(['docker', 'exec', 'ddev-acme--dev-web', 'ps', '-eo', 'pid=,ppid=,pgid=,tpgid=,tty=,comm=,args='], $this->runner->callsMatching(['docker'])[0]->argv);
+        self::assertSame(['docker', 'exec', 'ddev-acme--dev-web', 'ps', '-ww', '-eo', 'pid=,ppid=,pgid=,tpgid=,tty=,comm=,args='], $this->runner->callsMatching(['docker'])[0]->argv);
+    }
+
+    public function testAgentPaneAcceptsALongDdevWrappedSessionLine(): void
+    {
+        $this->paneWindow();
+        $this->ddevPane("ddev\0exec\0claude\0--allow-dangerously-skip-permissions\0", new CommandResult(0, "    1     0     1     -1 ?        init         /sbin/init\n"
+            ."   1953     0  1953  1953 pts/0    bash         bash -c set -eu && ( claude --allow-dangerously-skip-permissions)\n"
+            ."   1959  1953  1953  1953 pts/0    claude       claude --allow-dangerously-skip-permissions\n"));
+
+        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+
+        self::assertNotNull($pane);
+        self::assertTrue($pane->isAgent());
+        self::assertContains('-ww', $this->runner->callsMatching(['docker'])[0]->argv);
     }
 
     public function testDdevExecWhoseForegroundLeafIsAShellIsRefused(): void
