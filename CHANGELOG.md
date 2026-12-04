@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-04
+
+### Fixed
+- **FLE-390:** API terminal input no longer refuses a busy agent: a program the agent started whose parent has exited, still in the agent's foreground process group, does not hide the agent any more (an interactive shell still does).
+- The `409 pane_not_agent` answer carries a `detected` object (`pane_command`, `reason`) saying what the check saw.
+- **FLE-394: the instance list, detail page, API and CLI show the live branch and head** after a `git checkout` made inside an instance. A reconciler (every 5 minutes through the scheduler, never in a web request, plus `fleet:instance:sync-git [<id>]` on demand) writes the live branch and head when they differ; a detached HEAD keeps the last branch and is flagged. `branch` now holds the live branch, `deployed_branch` (API) keeps the one of the last deploy, and the UI adds "changed outside Fleet". A redeploy without `--branch` deploys what is checked out now.
+
+### Dependencies
+- Renovate: security-fixes (#352)
+- Renovate: lock regenerated (#345, #348)
+
 ## [1.17.0] - 2026-12-02
 
 ### Fixed
@@ -1787,7 +1798,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...HEAD
+[1.18.0]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...v1.17.0
 [1.16.1]: https://github.com/rcuny/ddev-fleet/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/rcuny/ddev-fleet/compare/v1.15.1...v1.16.0
