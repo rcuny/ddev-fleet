@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-05
+
+### Added
+- **FLE-396: purge the Docker build cache from Host settings.** The new **Docker** tab shows the build cache size, what is reclaimable and the free space on `/`, and a **Purge Docker build cache** button (administrators only, CSRF, password re-entry) runs `docker builder prune -a -f` as a job with a log of the free space before and after. One purge at a time, recorded in the audit log. Only the build cache is touched: images, containers and volumes stay. The same service is available as `fleet host:prune-build-cache [--dry-run]`.
+
 ## [1.18.1] - 2026-12-04
 
 ### Changed
@@ -1806,7 +1811,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.0...HEAD
+[1.19.0]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...v1.19.0
 [1.18.1]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...v1.18.1
 [1.18.0]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...v1.18.0
 [1.17.0]: https://github.com/rcuny/ddev-fleet/compare/v1.16.1...v1.17.0
