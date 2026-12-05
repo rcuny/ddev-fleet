@@ -1,6 +1,6 @@
 # CLI reference
 
-Every public `fleet` command (113), with its arguments and options. Run `fleet <group>:<verb>` on the host as an administrator; `fleet x:y` is short for `fleet:x:y`, and `fleet <group> <verb>` works too. Commands that need root are marked **sudo**. Add `--help` to any command for the live text. Symfony adds global options (`-h`, `-q`, `-v`, `-V`, `--ansi`, `--no-ansi`, `-n`, `--env`, `--no-debug`, `--profile`, `--silent`), which the tables below leave out.
+Every public `fleet` command (114), with its arguments and options. Run `fleet <group>:<verb>` on the host as an administrator; `fleet x:y` is short for `fleet:x:y`, and `fleet <group> <verb>` works too. Commands that need root are marked **sudo**. Add `--help` to any command for the live text. Symfony adds global options (`-h`, `-q`, `-v`, `-V`, `--ansi`, `--no-ansi`, `-n`, `--env`, `--no-debug`, `--profile`, `--silent`), which the tables below leave out.
 
 Most commands accept `--format=table|json` and `--json`. In JSON mode an error is printed as `{"error": "...", "fields": {...}}`.
 
@@ -1616,6 +1616,18 @@ fleet host:ovh-credentials [--endpoint ENDPOINT]
 | Option | Shortcut | Description | Default |
 |---|---|---|---|
 | `--endpoint=VALUE` |  | OVH API endpoint: ovh-eu, ovh-ca, ovh-us (default: the stored one) |  |
+
+### fleet host:prune-build-cache
+
+Purge the Docker build cache (images, containers and volumes are not touched).
+
+```
+fleet host:prune-build-cache [--dry-run]
+```
+
+| Option | Shortcut | Description | Default |
+|---|---|---|---|
+| `--dry-run` |  | Only print the build cache size and what a purge would reclaim |  |
 
 ### fleet host:render
 

@@ -31,6 +31,7 @@ final readonly class AuditLog
     public const string HOST_UPGRADE = 'host.upgrade';
     public const string HOST_PROVISION = 'host.provision';
     public const string HOST_DRIFT = 'host.drift';
+    public const string HOST_PRUNE_BUILD_CACHE = 'host.prune-build-cache';
 
     public const string REAUTH_SUCCESS = 'reauth.success';
     public const string REAUTH_FAILURE = 'reauth.failure';
