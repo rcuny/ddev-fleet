@@ -212,7 +212,7 @@ final class IssueIdPatternTest extends TestCase
         $jit = ini_set('pcre.jit', '1');
         try {
             // warm the pattern cache with JIT, as a request that matched earlier would
-            @preg_match('~a*a*a*a*a*$~i', 'a');
+            self::assertSame(1, @preg_match('~a*a*a*a*a*$~i', 'a'));
             self::assertNull(IssueIdPattern::extract('a*a*a*a*a*$', 'x y', str_repeat('a', 190).'!'));
         } finally {
             ini_set('pcre.jit', false === $jit ? '1' : $jit);
