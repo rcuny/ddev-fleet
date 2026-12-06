@@ -164,6 +164,14 @@ final class StartStopJobTest extends InstanceJobTestCase
         self::assertSame(InstanceState::Stopped, $instance->state());
     }
 
+    /**
+     * @return list<string> the ddev calls only (a failed boot start also asks docker which container exited, FLE-400)
+     */
+    private function ddevNames(): array
+    {
+        return array_values(array_filter($this->commandNames(), static fn (string $n): bool => str_starts_with($n, 'ddev ')));
+    }
+
     public function testPortConflictRetriesOnceWithStopStart(): void
     {
         $instance = $this->instance('main', 'develop', InstanceState::Stopped);
@@ -176,6 +184,44 @@ final class StartStopJobTest extends InstanceJobTestCase
         self::assertSame(['ddev start', 'ddev stop', 'ddev start'], $this->commandNames());
         self::assertStringContainsString('port conflict on start - retrying with stop+start', $this->logText($job));
         self::assertSame(InstanceState::Running, $instance->state());
+    }
+
+    public function testExitedContainerRetriesOnceWithStopStartAndLogsItsLastLine(): void
+    {
+        $instance = $this->instance('main', 'develop', InstanceState::Stopped);
+        $this->checkout($instance);
+        $this->runner->expect(['ddev', 'start'], new CommandResult(1, '', "Error: web container exited\n"));
+        $this->runner->expect(['docker', 'ps'], new CommandResult(0, "ddev-x-web|web|exited\n"));
+        $this->runner->expect(['docker', 'logs'], new CommandResult(1, '', "cp: cannot overwrite non-directory '/home/fleet/./.claude' with directory\n"));
+
+        $job = $this->job('start', $instance, ['retryPortConflict' => true]);
+        new StartJob($this->instances, $this->ddev, $this->paths, $this->feed, $this->clock, $this->agent, $this->preStartGate())->execute($job, $this->logFor($job));
+
+        self::assertSame(['ddev start', 'docker ps', 'docker logs', 'ddev stop', 'ddev start'], array_values(array_filter($this->commandNames(), static fn (string $n): bool => 'docker inspect' !== $n)));
+        self::assertStringContainsString('container exited during start - retrying with stop+start', $this->logText($job));
+        self::assertStringContainsString('cannot overwrite non-directory', $this->logText($job));
+        self::assertSame(InstanceState::Running, $instance->state());
+    }
+
+    public function testSecondExitedContainerFailsWithItsLastLineAndNoLoop(): void
+    {
+        $instance = $this->instance('main', 'develop', InstanceState::Stopped);
+        $this->checkout($instance);
+        $fail = new CommandResult(1, '', "Error: web container exited\n");
+        $this->runner->expect(['ddev', 'start'], $fail)->expect(['ddev', 'stop'], new CommandResult(0))->expect(['ddev', 'start'], $fail);
+        $ps = new CommandResult(0, "ddev-x-web|web|exited\n");
+        $logs = new CommandResult(1, '', "cp: boom\n");
+        $this->runner->expect(['docker', 'ps'], $ps)->expect(['docker', 'logs'], $logs)->expect(['docker', 'ps'], $ps)->expect(['docker', 'logs'], $logs);
+
+        try {
+            $this->start($instance, ['retryPortConflict' => true]);
+            self::fail('expected a failure');
+        } catch (JobFailed $e) {
+            self::assertStringContainsString('ddev start failed with exit code 1; container ddev-x-web exited: cp: boom', $e->getMessage());
+        }
+        self::assertSame(1, \count(array_keys($this->commandNames(), 'ddev stop', true)), 'one retry only');
+        self::assertSame(2, \count(array_keys($this->commandNames(), 'ddev start', true)));
+        self::assertSame(InstanceState::Stopped, $instance->state());
     }
 
     public function testSecondConflictFails(): void
@@ -191,7 +237,7 @@ final class StartStopJobTest extends InstanceJobTestCase
         } catch (JobFailed $e) {
             self::assertSame('ddev start failed with exit code 1', $e->getMessage());
         }
-        self::assertSame(['ddev start', 'ddev stop', 'ddev start'], $this->commandNames(), 'one retry only');
+        self::assertSame(['ddev start', 'ddev stop', 'ddev start'], $this->ddevNames(), 'one retry only');
         self::assertSame(InstanceState::Stopped, $instance->state());
     }
 
@@ -207,7 +253,7 @@ final class StartStopJobTest extends InstanceJobTestCase
         } catch (JobFailed $e) {
             self::assertSame(3, $e->exitCode);
         }
-        self::assertSame(['ddev start'], $this->commandNames());
+        self::assertSame(['ddev start'], $this->ddevNames());
     }
 
     public function testRetryIsOffUnlessAsked(): void

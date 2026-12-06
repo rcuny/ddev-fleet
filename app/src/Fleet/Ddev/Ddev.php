@@ -429,6 +429,23 @@ final readonly class Ddev
     }
 
     /**
+     * The last non-empty log line of a container (`docker logs --tail 5`, FLE-400); null when docker does not answer or
+     * the container printed nothing. Shows why a container died in its entrypoint without ssh.
+     */
+    public function lastContainerLogLine(string $container): ?string
+    {
+        try {
+            $result = $this->runner->run(['docker', 'logs', '--tail', '5', $container], null, [], null, self::STATS_TIMEOUT);
+        } catch (\Throwable) {
+            return null;
+        }
+        $lines = preg_split('/\R/', trim($result->stdout."\n".$result->stderr), -1, \PREG_SPLIT_NO_EMPTY) ?: [];
+        $last = end($lines);
+
+        return false === $last ? null : trim($last);
+    }
+
+    /**
      * `ddev list --json-output` prints one JSON log object per line, even when there is nothing to list; the projects
      * are the `raw` field of the last JSON line (or the line is a plain list).
      *

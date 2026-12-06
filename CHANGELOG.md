@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-06
+
+### Fixed
+- **FLE-400: a boot start retries once when a container exits during its entrypoint.** `fleet-boot` (`--retry-port-conflict`) now also runs `ddev stop` then `ddev start` once when `ddev start` failed and a container of the project exited (a restarted container whose homeadditions copy hits a symlink). The job log and the failure message show the exited container's last log line.
+
+### Dependencies
+- Renovate: lock-file maintenance: phpstan/phpstan 2.4.0, phpstan/phpstan-doctrine 2.1.4, phpstan/phpdoc-parser 2.6.1, phpunit/phpunit 13.5.1, with the code tweaks PHPStan 2.4 asked for (#349)
+- Renovate: security fixes: PHP floor `>=8.4.6`, phpunit/phpunit `^13.5.1` (#356)
+- Renovate: PHPStan packages constraints `^2.4.0` / phpstan-doctrine `^2.1.3` (#351)
+
 ## [1.19.0] - 2026-12-05
 
 ### Added
@@ -1811,7 +1821,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.0...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.1...HEAD
+[1.19.1]: https://github.com/rcuny/ddev-fleet/compare/v1.19.0...v1.19.1
 [1.19.0]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...v1.19.0
 [1.18.1]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...v1.18.1
 [1.18.0]: https://github.com/rcuny/ddev-fleet/compare/v1.17.0...v1.18.0
