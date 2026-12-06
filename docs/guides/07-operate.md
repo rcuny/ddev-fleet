@@ -51,6 +51,10 @@ The build cache grows without bound on a host that redeploys often (hundreds of 
 
 Only the build cache is purged: images, containers and volumes stay, so a stopped project keeps its database. From a shell, `sudo fleet host:prune-build-cache --dry-run` prints the reclaimable size and `sudo fleet host:prune-build-cache` purges.
 
+## After a reboot
+
+`fleet-boot.service` starts every instance one at a time. When `ddev start` fails and a container of the instance exited (for example a restarted container whose entrypoint cannot copy `homeadditions` over a symlink), it runs `ddev stop` and `ddev start` once, so the next start gets fresh containers. The job log shows the exited container and its last log line; a second failure is reported as failed with that line, and there is no further retry. Read the result with `journalctl -u fleet-boot -b`.
+
 ## Everyday commands
 
 The commands you reach for most, by task. Every option is in the [CLI reference](../reference/01-cli.md).
