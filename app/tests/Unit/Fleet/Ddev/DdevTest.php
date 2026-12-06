@@ -52,6 +52,15 @@ final class DdevTest extends TestCase
         self::assertSame(90.0, $stop->timeout);
     }
 
+    public function testLastContainerLogLineIsTheLastNonEmptyLineOfStdoutAndStderr(): void
+    {
+        $this->runner->expect(['docker', 'logs'], new CommandResult(1, "+ cp -r a b\n", "cp: cannot overwrite\n\n"));
+        self::assertSame('cp: cannot overwrite', $this->ddev->lastContainerLogLine('ddev-x-web'));
+        self::assertSame(['docker', 'logs', '--tail', '5', 'ddev-x-web'], $this->runner->calls()[0]->argv);
+
+        self::assertNull($this->ddev->lastContainerLogLine('ddev-x-web'), 'nothing printed');
+    }
+
     public function testDeleteRunsInTheCheckoutWhenItHasAConfig(): void
     {
         mkdir($this->tmp.'/.ddev');
