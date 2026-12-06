@@ -144,7 +144,7 @@ final readonly class SshKeyService
 
         $line = $this->readPublicLine($public);
         $parts = null === $line ? null : SshPublicKeys::parseLine($line);
-        if (null !== $parts && $parts['type'] === $derived['type'] && $parts['key'] === $derived['key']) {
+        if (null !== $line && $parts['type'] === $derived['type'] && $parts['key'] === $derived['key']) {
             if ((@fileperms($public) & 0o777) !== 0o644 && !@chmod($public, 0o644)) {
                 throw new \RuntimeException(\sprintf('Cannot set mode 0644 on the %s SSH public key.', $role->value));
             }

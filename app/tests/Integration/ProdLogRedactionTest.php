@@ -147,9 +147,9 @@ final class ProdLogRedactionTest extends TestCase
 
     public function testTheSetupTokenOfARoutedRequestNeverReachesTheLogWhenAnErrorFlushesTheBuffer(): void
     {
+        $token = $this->prepareSetup();
         $kernel = $this->kernel;
         self::assertNotNull($kernel);
-        $token = $this->prepareSetup();
         $response = $kernel->handle(Request::create('https://fleet.example.com/setup?token='.$token, 'GET', [], [], [], ['HTTPS' => 'on', 'REMOTE_ADDR' => '10.1.2.3']));
         self::assertSame(302, $response->getStatusCode(), 'the exchange worked, so the token was valid');
 
