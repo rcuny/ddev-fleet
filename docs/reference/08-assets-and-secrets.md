@@ -23,6 +23,20 @@ Before `ddev start`, a deploy copies the whole tree into the checkout with the s
 | Database import | Not done by Fleet. Put your import command in the template's `post_deploy`. A `files.tar.gz` is not extracted either. |
 | Failure | An unreadable file, or a checkout folder that is a symbolic link where the assets have a folder, fails the deploy and the log names the path. A project with no assets directory is a no-op. |
 
+### Database import when `ddev import-db` fails
+
+Fleet does not import databases (see the table above), so there is no Fleet-side fallback for it. On a host where
+`ddev import-db` fails for lack of database credentials, put the same fallback the snapshot uses in the template's
+`post_deploy`. It streams the dump into the database client of the web container with DDEV's default account:
+
+```bash
+zcat dumps/db.sql.gz | ddev exec 'MYSQL_PWD=db mariadb -h db -udb db'
+```
+
+Use `mysql` instead of `mariadb` on a MySQL image, and `gunzip` / `cat` to match the dump's compression. The
+account and password are DDEV's defaults (`db` / `db`); read them with `ddev describe` if the project changed them.
+The `post_deploy` lines live in the config repo, so the change is made there.
+
 ### Browser upload internals
 
 | Topic | Behaviour |
