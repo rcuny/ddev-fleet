@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.2] - 2026-12-12
+
+### Changed
+- **FLE-365: documented the database import workaround when `ddev import-db` fails**, for the templates' `post_deploy` (Fleet itself has no DB import)
+
+### Dependencies
+- Renovate: phpstan/phpstan-doctrine ^2.1.8 (#371)
+- Renovate: PHP floor raised to >=8.4.11, lock re-resolved on develop (#370)
+- Renovate: Renovate security fixes (Symfony UX 3.9, php >=8.4.10), lock re-resolved on develop (#358, #360, #362, #363, #364, #365, #366, #368, #369)
+- Renovate: phpstan-packages (#359, #361)
+
 ## [1.19.1] - 2026-12-06
 
 ### Fixed
@@ -1821,7 +1832,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.1...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.2...HEAD
+[1.19.2]: https://github.com/rcuny/ddev-fleet/compare/v1.19.1...v1.19.2
 [1.19.1]: https://github.com/rcuny/ddev-fleet/compare/v1.19.0...v1.19.1
 [1.19.0]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...v1.19.0
 [1.18.1]: https://github.com/rcuny/ddev-fleet/compare/v1.18.0...v1.18.1
