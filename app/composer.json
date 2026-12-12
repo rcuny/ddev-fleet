@@ -4,7 +4,7 @@
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {
-        "php": ">=8.4.8",
+        "php": ">=8.4.10",
         "ext-ctype": "*",
         "ext-iconv": "*",
         "ext-pdo_sqlite": "*",
@@ -34,12 +34,12 @@
         "symfony/scheduler": "8.2.*",
         "symfony/security-bundle": "8.2.*",
         "symfony/serializer": "8.2.*",
-        "symfony/stimulus-bundle": "3.8.*",
+        "symfony/stimulus-bundle": "3.9.*",
         "symfony/twig-bundle": "8.2.*",
-        "symfony/ux-icons": "3.8.*",
-        "symfony/ux-live-component": "3.8.*",
-        "symfony/ux-turbo": "3.8.*",
-        "symfony/ux-twig-component": "3.8.*",
+        "symfony/ux-icons": "3.9.*",
+        "symfony/ux-live-component": "3.9.*",
+        "symfony/ux-turbo": "3.9.*",
+        "symfony/ux-twig-component": "3.9.*",
         "symfony/validator": "8.2.*",
         "symfony/yaml": "8.2.*",
         "symfonycasts/tailwind-bundle": "^1.0",
@@ -136,7 +136,7 @@
         "symfony/css-selector": "8.2.*",
         "symfony/debug-bundle": "8.2.*",
         "symfony/stopwatch": "8.2.*",
-        "symfony/ux-toolkit": "3.8.*",
+        "symfony/ux-toolkit": "3.9.*",
         "symfony/web-profiler-bundle": "8.2.*"
     }
 }
