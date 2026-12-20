@@ -569,24 +569,23 @@ final class TmuxTest extends TestCase
         self::assertSame('ddev-acme--dev-db', $this->runner->callsMatching(['docker'])[0]->argv[2]);
     }
 
-    public function testSendToAgentRefusesBeforeEnterWhenTheContainerForegroundBecameAShell(): void
+    public function testSendToAgentTypesAndSendsEnterIntoAShellPane(): void
     {
+        // FLE-425: any started pane takes input, an agent or a plain shell.
         $this->paneWindow();
-        $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE));
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
+        $pane = $this->tmux->agentPane(self::ID, Pane::Tty1);
         self::assertNotNull($pane);
-        // First re-check: still claude. Second (before Enter): the claude process is gone, a shell is left.
-        $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE));
-        $this->ddevPane(self::DDEV_CMD, new CommandResult(0, "   1953     0  1953  1953 pts/0    bash         bash -c claude --model sonnet \"/jira work OWA-123\" --allow-dangerously-skip-permissions\n"));
+        self::assertFalse($pane->isAgent());
+        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
+        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
+        $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "\$ \n"));
+        $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "\$ \n"));
 
-        try {
-            $this->tmux->sendToAgent(self::ID, $pane, 'hello', true);
-            self::fail('Enter must not be sent.');
-        } catch (WorkspaceException) {
-        }
+        $this->tmux->sendToAgent(self::ID, $pane, 'drush status', true);
 
-        self::assertCount(1, $this->tmuxCalls('send-keys'));
-        self::assertSame('hello', $this->tmuxCalls('send-keys')[0][8]);
+        self::assertCount(2, $this->tmuxCalls('send-keys'));
+        self::assertSame('drush status', $this->tmuxCalls('send-keys')[0][8]);
     }
 
     private function claudePane(): AgentPane
@@ -625,31 +624,6 @@ final class TmuxTest extends TestCase
 
         self::assertSame(Tmux::SEND_RETRIED, $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true));
         self::assertCount(3, $this->tmuxCalls('send-keys'));
-    }
-
-    public function testSendToAgentSendsNoRetryEnterWhenTheAgentWentAwayDuringThePause(): void
-    {
-        $this->paneWindow();
-        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tclaude\t0\t99\n"));
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
-        self::assertNotNull($pane);
-        $claude = new CommandResult(0, self::ID."\tclaude\t0\t99\n");
-        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], $claude);
-        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], $claude);
-        // Before the retry Enter the agent has exited: a shell is in the foreground.
-        $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
-        $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n")); // the usage-limit re-check before Enter
-        $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ Continue now\n"));
-
-        try {
-            $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true);
-            self::fail('The retry Enter must not be sent.');
-        } catch (WorkspaceException $e) {
-            self::assertStringContainsString('second Enter', $e->getMessage());
-        }
-
-        // The text and the first Enter only; no second Enter.
-        self::assertCount(2, $this->tmuxCalls('send-keys'));
     }
 
     public function testSendToAgentReportsUnconfirmedAfterOneRetry(): void

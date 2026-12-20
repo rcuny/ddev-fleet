@@ -331,7 +331,7 @@ paths:
         default: {$ref: "#/components/responses/Problem"}
     post:
       operationId: writeInstanceTerminal
-      summary: "Type one line of text into the agent pane (tty1 or tty2) of an instance. Needs the project's opt-in, a running instance and the agent in the foreground, never a shell. Recorded with its text before it is sent."
+      summary: "Type one line of text into a pane (tty1 or tty2) of a running instance, whatever runs there (an agent or a shell). Recorded with its text before it is sent."
       tags: [instances]
       x-scope: terminal:write
       parameters:
@@ -353,14 +353,14 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: "Conflict: pane_not_agent (a shell is in the foreground; the problem carries `detected` with pane_command and reason) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
+          description: "Conflict: instance_not_running, pane_changed (the pane went away before the call completed) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
           content:
             application/problem+json:
               schema:
                 type: object
                 properties:
                   type: {type: string}
-                  code: {type: string, enum: [pane_not_agent, usage_limited]}
+                  code: {type: string, enum: [instance_not_running, pane_changed, usage_limited]}
                   usage_limit_resets_at: {type: [string, "null"]}
         "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}

@@ -82,9 +82,6 @@ final readonly class AuditLog
     /** The retention pass destroyed (or, on a dry run, did not record) a project's old `ci-` instance; the subject is `<id>/<days>d` (FLE-367). */
     public const string INSTANCE_RETENTION = 'instance.retention';
 
-    /** An admin turned a project's API terminal input on or off. */
-    public const string PROJECT_API_TERMINAL = 'project.api-terminal';
-
     /** An admin turned a project's privileged compose overrides on or off (FLE-298). */
     public const string PROJECT_PRIVILEGED_OVERRIDES = 'project.privileged-overrides';
     /** A deploy ran with the guard off for its project, with the violations it let through (FLE-298). */

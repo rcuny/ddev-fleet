@@ -315,9 +315,9 @@ final readonly class Tmux
     }
 
     /**
-     * Types $text (no control characters; the caller validated it) into an agent pane, then Enter when asked. Re-reads the pane
-     * immediately before sending and refuses unless it is still the same pane of the same window, alive, with an agent in the
-     * foreground. tmux cannot check and send atomically: what is left is the time between that read and the keystroke, a few
+     * Types $text (no control characters; the caller validated it) into a pane (an agent, a shell or anything else, FLE-425),
+     * then Enter when asked. Re-reads the pane immediately before sending and refuses unless it is still the same pane of the
+     * same window and alive. tmux cannot check and send atomically: what is left is the time between that read and the keystroke, a few
      * milliseconds (the residual risk is documented in docs/reference/15-api.md).
      *
      * Enter is a separate keystroke after a short pause (FLE-359: text and Enter in one burst can reach Claude Code as a paste,
@@ -334,8 +334,8 @@ final readonly class Tmux
             throw new WorkspaceException('The text is empty, too long, or contains a control character.');
         }
         $state = $this->paneState($pane->id);
-        if (null === $state || $state['window'] !== $instanceId || $state['dead'] || null === $this->effectiveForeground($instanceId, $state)) {
-            throw new WorkspaceException('The pane is no longer running an agent.');
+        if (null === $state || $state['window'] !== $instanceId || $state['dead']) {
+            throw new WorkspaceException('The pane is gone or no longer belongs to the instance.');
         }
 
         $this->must(['send-keys', '-t', $pane->id, '-l', '--', $text], 'send the keys');
@@ -363,8 +363,8 @@ final readonly class Tmux
     private function assertStillAgent(string $instanceId, AgentPane $pane, string $when): void
     {
         $state = $this->paneState($pane->id);
-        if (null === $state || $state['window'] !== $instanceId || $state['dead'] || null === $this->effectiveForeground($instanceId, $state)) {
-            throw new WorkspaceException(\sprintf('The pane stopped running an agent %s; Enter was not sent.', $when));
+        if (null === $state || $state['window'] !== $instanceId || $state['dead']) {
+            throw new WorkspaceException(\sprintf('The pane is gone or no longer belongs to the instance %s; Enter was not sent.', $when));
         }
         // A usage-limit dialog may have appeared during the pause: never submit text into it (FLE-368).
         if (null !== $this->usageLimitOf($pane->id)) {
