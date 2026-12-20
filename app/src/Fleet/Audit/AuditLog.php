@@ -63,6 +63,9 @@ final readonly class AuditLog
     public const string API_TOKEN_EXPIRE = 'api_token.expire';
     /** A reminder: a token expires within the warning window (once a day per token, FLE-289). */
     public const string API_TOKEN_EXPIRING = 'api_token.expiring';
+    /** FLE-422: an administrator defined or removed a token profile; the subject names the project, profile and scopes. */
+    public const string API_TOKEN_PROFILE_CREATE = 'api_token.profile.create';
+    public const string API_TOKEN_PROFILE_DELETE = 'api_token.profile.delete';
     /** A refused API call: bad, expired or revoked token, scope or project refusal, IP refusal, rate limit. */
     public const string API_DENIED = 'api.denied';
     /** A write the API accepted (deploy, redeploy, start, stop, destroy, retry); the subject names the target and the job. */

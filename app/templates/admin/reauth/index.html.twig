@@ -20,7 +20,7 @@
                 <twig:Card:Description>After you confirm, the action stays open for {{ minutes }} minutes. Then repeat it on the page you come back to.</twig:Card:Description>
             </twig:Card:Header>
             <twig:Card:Content>
-                <form method="post" action="{{ path('reauth_submit') }}" data-turbo="false" novalidate class="grid gap-6">
+                <form method="post" action="{{ path(submit_route|default('reauth_submit')) }}" data-turbo="false" novalidate class="grid gap-6">
                     {{ include('setup/_csrf.html.twig') }}
                     <input type="hidden" name="next" value="{{ next }}">
                     <div class="grid gap-2" data-slot="form-row">

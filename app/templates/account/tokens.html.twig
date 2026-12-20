@@ -1,0 +1,89 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}My API tokens · {{ parent() }}{% endblock %}
+
+{#- Needs: profiles, tokens (the member's own), now, issued (IssuedToken|null). -#}
+{% block content %}
+    <twig:PageHeader title="My API tokens" description="Mint a token for the HTTP API from a profile an administrator defined for your project. You confirm your password; the token is shown once." />
+
+    <div class="mt-6 grid gap-6">
+        {% if issued %}
+            <twig:Card data-testid="account-token-secret">
+                <twig:Card:Header>
+                    <twig:Card:Title>Token "{{ issued.token.name }}" minted</twig:Card:Title>
+                    <twig:Card:Description>Copy it now and store it as a secret. It cannot be shown again.</twig:Card:Description>
+                </twig:Card:Header>
+                <twig:Card:Content class="grid gap-2" data-controller="clipboard">
+                    <twig:Label for="account-token-secret-value">Secret</twig:Label>
+                    <div class="flex gap-2">
+                        <twig:Input id="account-token-secret-value" readonly value="{{ issued.secret }}" data-clipboard-target="source" data-testid="account-token-secret-value" autocomplete="off" class="h-11 min-w-0 flex-1 font-mono text-xs md:h-8" />
+                        <twig:Button variant="outline" type="button" data-action="clipboard#copy" class="h-11 md:h-8">Copy</twig:Button>
+                    </div>
+                    <p class="text-xs text-ink-muted"><span data-clipboard-target="status" aria-live="polite" class="text-brand-darker dark:text-brand"></span></p>
+                    <p class="text-xs text-ink-muted">Expires {{ issued.token.expiresAt|date('Y-m-d H:i', 'UTC') }} UTC.</p>
+                </twig:Card:Content>
+            </twig:Card>
+        {% endif %}
+
+        <twig:Card data-testid="account-token-mint">
+            <twig:Card:Header>
+                <twig:Card:Title>Mint a token</twig:Card:Title>
+                <twig:Card:Description>Only the profiles of your projects are listed. Anything beyond a profile (deploy, destroy, terminal input) is for an administrator.</twig:Card:Description>
+            </twig:Card:Header>
+            <twig:Card:Content>
+                {% if profiles|length == 0 %}
+                    <p class="text-sm text-ink-muted" data-testid="account-token-no-profile">No profile is available for your projects. Ask an administrator to define one.</p>
+                {% else %}
+                    <form method="post" action="{{ path('account_token_mint') }}" class="grid gap-3" data-testid="account-token-mint-form">
+                        {{ include('setup/_csrf.html.twig') }}
+                        <twig:Label for="account-token-profile">Profile</twig:Label>
+                        <select id="account-token-profile" name="profile" required class="h-11 rounded-md border border-hairline bg-transparent px-3 text-sm md:h-8">
+                            {% for p in profiles %}<option value="{{ p.id }}">{{ p.project }} / {{ p.name }}: {{ p.scopes|join(', ') }}, {{ p.lifetimeDays }} days</option>{% endfor %}
+                        </select>
+                        <twig:Label for="account-token-label">Name (optional)</twig:Label>
+                        <twig:Input id="account-token-label" name="label" maxlength="32" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-11 md:h-8" />
+                        <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-mint-submit">Mint token</twig:Button>
+                    </form>
+                {% endif %}
+            </twig:Card:Content>
+        </twig:Card>
+
+        {% if tokens|length == 0 %}
+            <p class="rounded-md border border-hairline p-4 text-sm text-ink-muted" data-testid="account-token-empty">You have not minted any token.</p>
+        {% else %}
+            <twig:Table>
+                <twig:Table:Caption class="sr-only">My API tokens</twig:Table:Caption>
+                <twig:Table:Header>
+                    <twig:Table:Row>
+                        <twig:Table:Head>Token</twig:Table:Head>
+                        <twig:Table:Head>Scopes and project</twig:Table:Head>
+                        <twig:Table:Head>Expires (UTC)</twig:Table:Head>
+                        <twig:Table:Head>Actions</twig:Table:Head>
+                    </twig:Table:Row>
+                </twig:Table:Header>
+                <twig:Table:Body>
+                    {% for t in tokens %}
+                        {% set live = t.usable(now) %}
+                        <twig:Table:Row data-testid="account-token-row">
+                            <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                                <span class="font-medium">{{ t.name }}</span> <span class="text-ink-muted">#{{ t.id }}</span>
+                                <span class="font-mono text-xs text-ink-muted">{{ t.prefixHint }}…</span>
+                                <twig:Badge variant="{{ live ? 'default' : 'secondary' }}">{{ t.revoked ? 'revoked' : (live ? 'active' : 'expired') }}</twig:Badge>
+                            </twig:Table:Cell>
+                            <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">{{ t.scopes|join(', ') }}<br><span class="text-xs text-ink-muted">{{ t.projects|join(', ') }}</span></twig:Table:Cell>
+                            <twig:Table:Cell>{{ t.expiresAt|date('Y-m-d H:i', 'UTC') }}</twig:Table:Cell>
+                            <twig:Table:Cell>
+                                {% if live %}
+                                    <form method="post" action="{{ path('account_token_revoke', {id: t.id}) }}" data-testid="account-token-revoke-form">
+                                        {{ include('setup/_csrf.html.twig') }}
+                                        <twig:Button type="submit" variant="destructive" class="h-11 md:h-8" data-testid="account-token-revoke">Revoke</twig:Button>
+                                    </form>
+                                {% endif %}
+                            </twig:Table:Cell>
+                        </twig:Table:Row>
+                    {% endfor %}
+                </twig:Table:Body>
+            </twig:Table>
+        {% endif %}
+    </div>
+{% endblock %}

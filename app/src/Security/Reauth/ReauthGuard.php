@@ -38,10 +38,10 @@ final readonly class ReauthGuard
      * Sends the user to the re-auth page and back to $returnPath (a page of the admin area, not the POST), and audits
      * the stopped action. $subject names the target (a secret name, a project), never a value.
      */
-    public function challenge(string $action, string $subject, string $returnPath): RedirectResponse
+    public function challenge(string $action, string $subject, string $returnPath, string $route = 'reauth'): RedirectResponse
     {
         $this->audit->record($this->actor->name(), AuditLog::REAUTH_REQUIRED, $action.' '.$subject);
 
-        return new RedirectResponse($this->urls->generate('reauth', ['next' => $returnPath]), Response::HTTP_SEE_OTHER);
+        return new RedirectResponse($this->urls->generate($route, ['next' => $returnPath]), Response::HTTP_SEE_OTHER);
     }
 }

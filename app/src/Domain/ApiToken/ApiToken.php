@@ -77,6 +77,13 @@ class ApiToken
     #[ORM\Column(type: Types::INTEGER, nullable: true)]
     private ?int $rotatedFrom = null;
 
+    /** The member who minted the token from a profile (FLE-422); null for a token an administrator made. */
+    #[ORM\Column(type: Types::STRING, length: 64, nullable: true)]
+    private ?string $owner = null;
+
+    #[ORM\Column(type: Types::INTEGER, nullable: true)]
+    private ?int $profileId = null;
+
     /**
      * @param list<string> $scopes
      * @param list<string> $projects
@@ -96,6 +103,8 @@ class ApiToken
         \DateTimeImmutable $createdAt,
         \DateTimeImmutable $expiresAt,
         ?int $rotatedFrom = null,
+        ?string $owner = null,
+        ?int $profileId = null,
     ) {
         $this->name = $name;
         $this->description = $description;
@@ -109,6 +118,8 @@ class ApiToken
         $this->createdAt = $createdAt;
         $this->expiresAt = $expiresAt;
         $this->rotatedFrom = $rotatedFrom;
+        $this->owner = $owner;
+        $this->profileId = $profileId;
     }
 
     public function id(): ?int
@@ -201,6 +212,16 @@ class ApiToken
     public function rotatedFrom(): ?int
     {
         return $this->rotatedFrom;
+    }
+
+    public function owner(): ?string
+    {
+        return $this->owner;
+    }
+
+    public function profileId(): ?int
+    {
+        return $this->profileId;
     }
 
     public function isRevoked(): bool

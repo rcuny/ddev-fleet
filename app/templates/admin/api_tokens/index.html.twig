@@ -7,6 +7,7 @@
     <twig:PageHeader title="API tokens" description="Service tokens for the HTTP API. A token is shown once, when it is made; only its hash is kept." />
 
     <div class="mt-6 grid gap-6">
+        <p class="text-sm text-ink-muted"><a class="underline" href="{{ path('api_token_profiles') }}" data-testid="api-token-profiles-link">Token profiles</a>: what a project member may mint for themselves.</p>
         {% if issued %}
             <twig:Card data-testid="api-token-secret">
                 <twig:Card:Header>
@@ -84,7 +85,7 @@
                                 {% if t.description %}<br><span class="text-xs text-ink-muted">{{ t.description }}</span>{% endif %}
                             </twig:Table:Cell>
                             <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">
-                                {{ t.scopes|join(', ') }}<br><span class="text-xs text-ink-muted">{{ t.projects|join(', ') }}{% if t.ipAllow %} · from {{ t.ipAllow|join(', ') }}{% endif %}</span>
+                                {{ t.scopes|join(', ') }}<br><span class="text-xs text-ink-muted">{{ t.projects|join(', ') }}{% if t.ipAllow %} · from {{ t.ipAllow|join(', ') }}{% endif %}{% if t.owner %} · minted by {{ t.owner }}{% endif %}</span>
                             </twig:Table:Cell>
                             <twig:Table:Cell>{{ t.expiresAt|date('Y-m-d H:i', 'UTC') }}</twig:Table:Cell>
                             <twig:Table:Cell>{% if t.lastUsedAt %}{{ t.lastUsedAt|date('Y-m-d H:i', 'UTC') }}<br><span class="text-xs text-ink-muted">{{ t.lastUsedIp }}</span>{% else %}never{% endif %}</twig:Table:Cell>
