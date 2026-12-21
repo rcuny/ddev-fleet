@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Api\Http;
 
 use App\Security\Api\ApiTokenUser;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -27,6 +28,7 @@ use Symfony\Component\Security\Core\Exception\AuthenticationException;
 final class ApiSubscriber implements EventSubscriberInterface
 {
     public const string PREFIX = '/api/';
+    public const string EXPIRES_IN_HEADER = 'X-Fleet-Token-Expires-In';
 
     public function __construct(
         #[Autowire(service: 'limiter.api_read')]
@@ -35,6 +37,7 @@ final class ApiSubscriber implements EventSubscriberInterface
         private readonly RateLimiterFactoryInterface $writeLimiter,
         private readonly Security $security,
         private readonly LoggerInterface $logger,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -113,6 +116,11 @@ final class ApiSubscriber implements EventSubscriberInterface
         $headers->set('X-Request-Id', ApiRequestId::of($request));
         $headers->set('Cache-Control', 'no-store');
         $headers->set('X-Content-Type-Options', 'nosniff');
+        // Seconds the calling token still lives (FLE-424), so a client warns before a 401. A response that names another token (a renewal) keeps its own.
+        $user = $this->security->getUser();
+        if ($user instanceof ApiTokenUser && !$headers->has(self::EXPIRES_IN_HEADER)) {
+            $headers->set(self::EXPIRES_IN_HEADER, (string) max(0, $user->token()->expiresAt()->getTimestamp() - $this->clock->now()->getTimestamp()));
+        }
     }
 
     private static function isApi(Request $request): bool

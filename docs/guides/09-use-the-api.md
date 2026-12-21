@@ -52,7 +52,7 @@ curl -sS -H "Authorization: Bearer $FLEET_TOKEN" https://fleet.example.com/api/v
 curl -sS -H "Authorization: Bearer $FLEET_TOKEN" https://fleet.example.com/api/v1/instances
 ```
 
-`tokens/self` shows the token's scopes, projects and `expires_at`, so a script can check its own health. A write answers `202` with a job; poll `GET /api/v1/jobs/<id>` until it is final.
+`tokens/self` shows the token's scopes, projects and `expires_at`, so a script can check its own health. Every response made with a valid token carries `X-Fleet-Token-Expires-In` (seconds left). `POST /api/v1/tokens/self/renew` swaps a token for a fresh one with the same name and scopes (the old one dies at once, the new secret is shown once) until 90 days after its first approval; after that a person approves a new token. `terminal:write` tokens are minted by an administrator only, locked to one address, 7 days at most, and never renew themselves. A write answers `202` with a job; poll `GET /api/v1/jobs/<id>` until it is final.
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $FLEET_TOKEN" \

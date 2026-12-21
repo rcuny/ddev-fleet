@@ -102,12 +102,23 @@ final class ApiTokenPageTest extends AdminTestCase
     {
         $this->confirmPassword();
 
-        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write']] + self::FORM + ['x' => 1]);
-        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write'], 'ip_allow' => ''] + self::FORM);
+        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write', 'deploy'], 'ip_allow' => '10.0.0.1'] + self::FORM);
 
         self::assertSame([], $this->tokens()->all());
         $crawler = $this->client->followRedirect();
-        self::assertStringContainsString('IP allow-list', $crawler->text());
+        self::assertStringContainsString('cannot be combined', $crawler->text());
+    }
+
+    public function testATerminalWriteTokenWithoutAnAddressIsLockedToTheApprovingCaller(): void
+    {
+        $this->confirmPassword();
+
+        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write'], 'ip_allow' => '', 'instance_globs' => 'blog--*', 'expires_in' => '3'] + self::FORM);
+
+        $all = $this->tokens()->all();
+        self::assertCount(1, $all);
+        self::assertSame([$this->clientIp], $all[0]->ipAllow());
+        self::assertLessThanOrEqual(3 * 86400, $all[0]->expiresAt()->getTimestamp() - $all[0]->createdAt()->getTimestamp());
     }
 
     public function testRevokeAndRotateNeedReauthAndWork(): void

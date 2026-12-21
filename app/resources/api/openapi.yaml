@@ -5,7 +5,7 @@ info:
   summary: Orchestration API of a Fleet host.
   description: |
     JSON over HTTPS under `/api/v1`, authenticated with a service token (`Authorization: Bearer <token>`).
-    Every response carries `X-Request-Id`. Errors are RFC 9457 `application/problem+json`. Anything that runs `ddev`
+    Every response carries `X-Request-Id`; one made with a valid token also carries `X-Fleet-Token-Expires-In` (seconds the token still lives). Errors are RFC 9457 `application/problem+json`. Anything that runs `ddev`
     or `git` is a job: the write endpoints answer `202` with a job reference to poll. Additive changes only inside v1.
     Hand-maintained; `tests/Functional/Api/OpenApiContractTest.php` fails when a route and this file disagree.
     Written in docs/reference/16-openapi.md.
@@ -43,6 +43,19 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "200": {description: The token, content: {application/json: {schema: {$ref: "#/components/schemas/TokenSelf"}}}}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/tokens/self/renew:
+    post:
+      operationId: renewTokenSelf
+      summary: "The caller's token swaps itself for a fresh one (same name, scopes and restrictions); the old one is revoked at once. Allowed until 90 days after the first approval, then a person approves again. terminal:write tokens never renew. The new secret is returned once."
+      tags: [host]
+      x-scope: any
+      responses:
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "201": {description: The successor token (secret shown once), content: {application/json: {schema: {$ref: "#/components/schemas/TokenRenewed"}}}}
         default: {$ref: "#/components/responses/Problem"}
   /api/v1/host:
     get:
@@ -825,6 +838,19 @@ components:
         action: {type: [string, "null"]}
         decision: {type: [string, object, "null"]}
         job_id: {type: [integer, "null"]}
+    TokenRenewed:
+      type: object
+      required: [token, id, name, scopes, projects, expires_at, expires_in_seconds, renewal_limit_at, rotated_from]
+      properties:
+        token: {type: string, description: The new secret. Shown once; store it before anything else.}
+        id: {type: [integer, string]}
+        name: {type: string}
+        scopes: {type: array, items: {type: string}}
+        projects: {type: array, items: {type: string}}
+        expires_at: {type: string, format: date-time}
+        expires_in_seconds: {type: integer}
+        renewal_limit_at: {type: string, format: date-time, description: After this moment the lineage cannot renew itself.}
+        rotated_from: {type: [integer, string, "null"]}
     TokenSelf:
       type: object
       required: [id, name, description, prefix_hint, scopes, projects, instance_globs, ip_allow, created_by, created_at, expires_at, expires_in_seconds, last_used_at, last_used_ip, rotated_from]

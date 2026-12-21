@@ -128,7 +128,7 @@
                         {% for scope in scopes %}
                             <label class="flex items-center gap-2 font-normal text-ink-body"><input type="checkbox" name="scopes[]" value="{{ scope.value }}" class="size-4"> <span class="font-mono text-xs">{{ scope.value }}</span></label>
                         {% endfor %}
-                        <p class="text-xs text-ink-muted">terminal:write cannot be combined with deploy or lifecycle and needs an allowed address.</p>
+                        <p class="text-xs text-ink-muted">terminal:write cannot be combined with deploy or lifecycle, lives at most 7 days and is locked to an address: leave the field empty to lock it to your own address.</p>
                     </fieldset>
                     <twig:Label for="api-token-projects">Projects (names, separated by commas; * for a read-only token)</twig:Label>
                     <twig:Input id="api-token-projects" name="projects" required class="h-11 md:h-8" autocomplete="off" />

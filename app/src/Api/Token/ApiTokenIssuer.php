@@ -17,6 +17,8 @@ use Symfony\Component\HttpFoundation\IpUtils;
 final readonly class ApiTokenIssuer
 {
     public const int MAX_GRACE_SECONDS = 3600;
+    /** A token may renew itself until this many days after its first approval; then a person approves again (FLE-424). */
+    public const int RENEWAL_LIMIT_DAYS = 90;
 
     private const string NAME_PATTERN = '/^[a-z0-9][a-z0-9._-]{0,31}$/D';
     private const string PROJECT_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/D';
@@ -50,6 +52,7 @@ final readonly class ApiTokenIssuer
         ?string $owner = null,
         ?int $profileId = null,
         string $auditNote = '',
+        ?\DateTimeImmutable $originAt = null,
     ): IssuedToken {
         if (1 !== preg_match(self::NAME_PATTERN, $name)) {
             throw new InvalidApiTokenRequest('The name is 1 to 32 characters: lower-case letters, digits, ".", "_" and "-".');
@@ -74,6 +77,9 @@ final readonly class ApiTokenIssuer
             }
         }
 
+        if (null !== $owner && \in_array(ApiScope::TerminalWrite, $scopes, true)) {
+            throw new InvalidApiTokenRequest('terminal:write is minted by an administrator only.');
+        }
         $now = $this->clock->now();
         ApiTokenPolicy::validate($scopes, $projects, $ipAllow, $now, $expiresAt);
 
@@ -93,6 +99,7 @@ final readonly class ApiTokenIssuer
             $rotatedFrom,
             null === $owner ? null : mb_strcut($owner, 0, 64),
             $profileId,
+            $originAt,
         );
         $this->tokens->save($token);
         $this->audit->record($createdBy, null === $rotatedFrom ? AuditLog::API_TOKEN_CREATE : AuditLog::API_TOKEN_ROTATE, 'token:'.$token->id().':'.$name.('' === $auditNote ? '' : ' '.$auditNote));
@@ -103,7 +110,7 @@ final readonly class ApiTokenIssuer
     /**
      * A successor with the same scopes and restrictions. The old token dies at once, or after $graceSeconds (at most one hour).
      */
-    public function rotate(ApiToken $old, string $actor, int $graceSeconds = 0, ?\DateTimeImmutable $expiresAt = null): IssuedToken
+    public function rotate(ApiToken $old, string $actor, int $graceSeconds = 0, ?\DateTimeImmutable $expiresAt = null, ?\DateTimeImmutable $originAt = null, string $auditNote = ''): IssuedToken
     {
         $now = $this->clock->now();
         if ($old->isRevoked()) {
@@ -128,6 +135,8 @@ final readonly class ApiTokenIssuer
             $old->id(),
             $old->owner(),
             $old->profileId(),
+            $auditNote,
+            $originAt,
         );
 
         $grace = max(0, min(self::MAX_GRACE_SECONDS, $graceSeconds));
@@ -143,6 +152,32 @@ final readonly class ApiTokenIssuer
         }
 
         return $successor;
+    }
+
+    /**
+     * The token swaps itself for a successor with the same name, scopes and restrictions; the old one dies at once.
+     * Allowed until RENEWAL_LIMIT_DAYS after the first approval of the lineage; the successor never outlives that limit.
+     * terminal:write tokens never renew themselves: an administrator approves each one.
+     *
+     * @throws InvalidApiTokenRequest
+     * @throws RenewalLimitReached
+     */
+    public function renew(ApiToken $old, string $actor): IssuedToken
+    {
+        if (\in_array(ApiScope::TerminalWrite->value, $old->scopes(), true)) {
+            throw new InvalidApiTokenRequest('A terminal:write token cannot renew itself; an administrator mints a new one.');
+        }
+        $now = $this->clock->now();
+        $limit = $old->originAt()->modify('+'.self::RENEWAL_LIMIT_DAYS.' days');
+        if ($limit <= $now) {
+            $this->audit->record($actor, AuditLog::API_DENIED, \sprintf('renewal_limit_reached token:%d:%s', $old->id(), $old->name()));
+
+            throw new RenewalLimitReached($limit);
+        }
+        $scopes = array_values(array_filter(array_map(ApiScope::tryFrom(...), $old->scopes())));
+        $expiresAt = $now->modify('+'.ApiTokenPolicy::defaultLifetimeDays($scopes).' days');
+
+        return $this->rotate($old, $actor, 0, $expiresAt > $limit ? $limit : $expiresAt, $old->originAt(), '(self-renewal)');
     }
 
     public function revoke(ApiToken $token, string $actor): void

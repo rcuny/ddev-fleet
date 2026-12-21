@@ -35,7 +35,7 @@ Every failed authentication answers the same `401` whatever the reason (missing,
 | Stored | Only the SHA-256 of the whole token. It is shown once, when issued. |
 | Expiry | Required. At most 365 days (7 days with `terminal:write`). Defaults: 90 days (`read`, `deploy`), 30 days (`lifecycle`), 1 day (`terminal:*`). |
 | Projects | A list of project names. `*` (every project) is allowed for a read-only token only. |
-| IP allow-list | Optional CIDR ranges or addresses, checked against the connection's address (a forwarding header is not consulted). Required with `terminal:write`. |
+| IP allow-list | Optional CIDR ranges or addresses, checked against the connection's address (a forwarding header is not consulted). Required with `terminal:write`: on the API tokens page, an empty field locks the token to the address of the administrator who approves it, never to the server's. |
 | Instance patterns | `*`/`?` patterns of instance ids a terminal scope may reach. |
 
 The prefix and the checksum let secret scanners find a leaked token and let the app turn typos away without a database lookup.
@@ -54,7 +54,7 @@ There is no wildcard scope and no scope implies another. Settings, secrets, user
 
 ## Managing tokens
 
-Tokens are service tokens: they belong to no person and outlive anyone's access. Only an admin makes them, from the CLI on the host or from **API tokens** in the web interface. Nothing in the API itself can create, change or list tokens.
+Tokens are service tokens: they belong to no person and outlive anyone's access. Only an admin makes them, from the CLI on the host or from **API tokens** in the web interface. The API itself cannot create or list tokens: a token can only describe itself and renew itself (see `tokens/self/renew`).
 
 ### CLI
 
@@ -93,7 +93,7 @@ A `429` carries `Retry-After`.
 
 ## Responses
 
-Every response carries `X-Request-Id` and `Cache-Control: no-store`. Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_idempotency_key`, `idempotency_key_reused`, `invalid_limit`, `invalid_cursor`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
+Every response carries `X-Request-Id` and `Cache-Control: no-store` (and, with a valid token, `X-Fleet-Token-Expires-In`). Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_idempotency_key`, `idempotency_key_reused`, `invalid_limit`, `invalid_cursor`, `renewal_limit_reached`, `renewal_refused`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
 
 ## Machine-readable description
 
@@ -102,6 +102,18 @@ The API is described by an OpenAPI 3.1 document: `GET /api/v1/openapi.json` (any
 ## `GET /api/v1/tokens/self`
 
 Any valid token. Returns its own `id`, `name`, `description`, `prefix_hint`, `scopes`, `projects`, `instance_globs`, `ip_allow`, `created_by`, `created_at`, `expires_at`, `expires_in_seconds`, `last_used_at`, `last_used_ip` and `rotated_from`, so a client can check its health before it expires. The secret and its hash are never returned. `last_used_at` is written at most once a minute.
+
+## `POST /api/v1/tokens/self/renew`
+
+Any valid token, no scope, no body. The token swaps itself for a successor with the same name, scopes, projects, instance patterns and IP list; the old token is revoked at once (audited as `api_token.rotate` with `(self-renewal)`, then `api_token.revoke`). Answers `201` with `token` (the new secret, shown once), `id`, `name`, `scopes`, `projects`, `expires_at`, `expires_in_seconds`, `renewal_limit_at` and `rotated_from`. The new lifetime is the default for the scopes (90 days read/deploy, 30 lifecycle) and never goes past the limit.
+
+- **Absolute limit.** Renewal works until 90 days after the *first approval* of the lineage (a person minting or rotating the token); renewals keep that date. After it the call answers `409 renewal_limit_reached` (audited as `api.denied`) and a person must approve a new token (an administrator, or a member from their profile). The expiring token keeps working until its own expiry.
+- **`terminal:write` never renews itself** (`409 renewal_refused`): an administrator approves each one.
+- Write rate limit applies. The write needs `POST`.
+
+## Expiry header
+
+Every response to a request made with a valid token carries `X-Fleet-Token-Expires-In`: the seconds the calling token still lives. A client reads it instead of calling `tokens/self`, and warns before a `401`. Responses to unauthenticated requests do not carry it. The renewal response carries the new token's value.
 
 ## Read endpoints
 
