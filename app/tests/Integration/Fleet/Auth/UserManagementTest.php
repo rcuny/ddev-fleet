@@ -33,7 +33,7 @@ final class UserManagementTest extends KernelTestCase
         $em = $this->setUpFleetDatabase();
         $this->repository = new UserRepository($em);
         $admins = new AdminGroup('fleet-admins');
-        $this->service = new UserService($this->repository, new PasswordPolicy(), $admins);
+        $this->service = new UserService($this->repository, new PasswordPolicy(), $admins, \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $this->guard = new LastAdminGuard($this->repository, $admins);
     }
 

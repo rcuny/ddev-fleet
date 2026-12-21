@@ -35,7 +35,7 @@ Every failed authentication answers the same `401` whatever the reason (missing,
 | Stored | Only the SHA-256 of the whole token. It is shown once, when issued. |
 | Expiry | Required. At most 365 days (7 days with `terminal:write`). Defaults: 90 days (`read`, `deploy`), 30 days (`lifecycle`), 1 day (`terminal:*`). |
 | Projects | A list of project names. `*` (every project) is allowed for a read-only token only. |
-| IP allow-list | Optional CIDR ranges or addresses, checked against the connection's address (a forwarding header is not consulted). Required with `terminal:write`. |
+| IP allow-list | Optional CIDR ranges or addresses, checked against the connection's address (a forwarding header is not consulted). Required with `terminal:write`: on the API tokens page, an empty field locks the token to the address of the administrator who approves it, never to the server's. |
 | Instance patterns | `*`/`?` patterns of instance ids a terminal scope may reach. |
 
 The prefix and the checksum let secret scanners find a leaked token and let the app turn typos away without a database lookup.
@@ -54,7 +54,7 @@ There is no wildcard scope and no scope implies another. Settings, secrets, user
 
 ## Managing tokens
 
-Tokens are service tokens: they belong to no person and outlive anyone's access. Only an admin makes them, from the CLI on the host or from **API tokens** in the web interface. Nothing in the API itself can create, change or list tokens.
+Tokens are service tokens: they belong to no person and outlive anyone's access. Only an admin makes them, from the CLI on the host or from **API tokens** in the web interface. The API itself cannot create or list tokens: a token can only describe itself and renew itself (see `tokens/self/renew`).
 
 ### CLI
 
@@ -73,6 +73,18 @@ sudo fleet token:revoke <id>
 
 **API tokens** (`/admin/api-tokens`, admins only) lists the tokens (prefix hint, scopes, projects, state, expiry, last use time and address; never the secret), the "Needs attention" panel with the expiring and unused tokens, and the create, rotate and revoke forms. The rotate form sets the grace period and, optionally, the successor's lifetime in days. Every change asks for your password again (re-auth) and is audited. The new secret appears once, in the page that the change returns, with a copy button.
 
+### Token profiles and member minting
+
+An administrator defines **token profiles** on `/admin/api-token-profiles` (re-auth, audited): one project, a set of scopes, optional instance patterns and a lifetime (30 days by default, 1 to 90). `terminal:write` and `lifecycle:destroy` are never part of a profile, and the profile is checked by the same policy as any token.
+
+A project member opens **My API tokens** (`/account/tokens`), picks a profile of one of their projects, confirms their password and receives the token once. A member holds at most 5 active tokens per profile and can revoke the tokens they minted, and only those. The token records its owner and profile; the audit log shows the member as the actor of `api_token.create` and `api_token.revoke`, with the profile in the subject. Defining and removing a profile is audited as `api_token.profile.create` and `api_token.profile.delete`. Removing a profile does not revoke tokens already minted from it. Anything beyond a profile (deploy and destroy outside it, terminal input) stays with administrators.
+
+### One-time enrolment code
+
+For a client that has no token yet (a remote sandbox, a headless container): on **My API tokens** a member picks a profile and chooses **Connect a client** (password again). Fleet shows a code `XXXX-XXXX-XXXX` once: single use, valid 10 minutes, for the member's own use, at most 5 unused codes at a time. Only its sha256 digest is stored. The client runs `fleet_api.py login <host> --code XXXX-XXXX-XXXX`, which calls `POST /api/v1/auth/enrol` with `{"code": "..."}` and gets `201` with the token, minted from the profile exactly as on the page (same policy, same limit of 5 active tokens, same owner). The client writes `FLEET_API_TOKEN` and `FLEET_API_URL` to `.env.fleet` (mode 0600, other keys kept) and prints only the token's id, name, scopes, projects and expiry.
+
+This is the one public API endpoint: it has no bearer token and no Authelia gate (like the rest of `/api/v1/*`), the code is the credential. It is limited to 10 attempts per client address and 15 minutes, counting every attempt, and every failure (unknown, expired, used, profile removed, no room) is the same `400 invalid_code`, so it never reveals whether a code, profile or project exists. The audit log records `api_token.enrol.mint` (actor: the member), `api_token.enrol.exchange` and `api_token.enrol.denied` (actor: `enrol:<address>`, with the reason, never the code). A code cannot carry `terminal:write` or `lifecycle:destroy`, because a profile cannot. CI keeps administrator-minted tokens: a code is for one exchange.
+
 ## Limits
 
 | Limit | Value |
@@ -87,7 +99,7 @@ A `429` carries `Retry-After`.
 
 ## Responses
 
-Every response carries `X-Request-Id` and `Cache-Control: no-store`. Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_idempotency_key`, `idempotency_key_reused`, `invalid_limit`, `invalid_cursor`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
+Every response carries `X-Request-Id` and `Cache-Control: no-store` (and, with a valid token, `X-Fleet-Token-Expires-In`). Errors are `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `code` and `request_id`. Codes so far: `unauthorized`, `forbidden`, `scope_missing`, `project_not_allowed`, `rate_limited`, `not_found`, `method_not_allowed`, `invalid_idempotency_key`, `idempotency_key_reused`, `invalid_limit`, `invalid_cursor`, `renewal_limit_reached`, `renewal_refused`, `invalid_filter`, `invalid_offset`, `internal_error`. An unauthenticated caller gets `401` for every path under `/api/`, existing or not.
 
 ## Machine-readable description
 
@@ -96,6 +108,18 @@ The API is described by an OpenAPI 3.1 document: `GET /api/v1/openapi.json` (any
 ## `GET /api/v1/tokens/self`
 
 Any valid token. Returns its own `id`, `name`, `description`, `prefix_hint`, `scopes`, `projects`, `instance_globs`, `ip_allow`, `created_by`, `created_at`, `expires_at`, `expires_in_seconds`, `last_used_at`, `last_used_ip` and `rotated_from`, so a client can check its health before it expires. The secret and its hash are never returned. `last_used_at` is written at most once a minute.
+
+## `POST /api/v1/tokens/self/renew`
+
+Any valid token, no scope, no body. The token swaps itself for a successor with the same name, scopes, projects, instance patterns and IP list; the old token is revoked at once (audited as `api_token.rotate` with `(self-renewal)`, then `api_token.revoke`). Answers `201` with `token` (the new secret, shown once), `id`, `name`, `scopes`, `projects`, `expires_at`, `expires_in_seconds`, `renewal_limit_at` and `rotated_from`. The new lifetime is the smaller of the old token's own lifetime and the default for its scopes (90 days read/deploy, 30 lifecycle), so a renewal never lengthens a token, and it never goes past the limit. Two concurrent renewals of one token cannot both succeed (the old token is claimed with a conditional update inside one transaction); the loser gets `409 renewal_refused` or `401`. Every refused renewal (`terminal:write`, revoked or expired, limit reached, already renewed) is audited as `api.denied`.
+
+- **Absolute limit.** Renewal works until 90 days after the *first approval* of the lineage (a person minting or rotating the token); renewals keep that date. After it the call answers `409 renewal_limit_reached` (audited as `api.denied`) and a person must approve a new token (an administrator, or a member from their profile). The expiring token keeps working until its own expiry.
+- **`terminal:write` never renews itself** (`409 renewal_refused`): an administrator approves each one.
+- Write rate limit applies. The write needs `POST`.
+
+## Expiry header
+
+Every response to a request made with a valid token carries `X-Fleet-Token-Expires-In`: the seconds the calling token still lives. A client reads it instead of calling `tokens/self`, and warns before a `401`. Responses to unauthenticated requests do not carry it. The renewal response carries the new token's value.
 
 ## Read endpoints
 
@@ -136,34 +160,25 @@ Every write answers `202 Accepted` with `{"job": {"id", "state", "url"}}` and a 
 
 ### Terminal write
 
-`POST /api/v1/instances/{id}/terminal` with `{"pane":"tty2","text":"...","enter":true}` types one line of text into the agent of an instance. This is the most sensitive call of the API: the text reaches an agent that acts with the instance's privileges (push key, tokens). It is a message to an agent, never a command for the host, and every gate below must pass or nothing is typed.
+`POST /api/v1/instances/{id}/terminal` with `{"pane":"tty2","text":"...","enter":true}` types one line of text into a pane of a running instance: the agent, a plain shell or any other program (there is no per-project switch and no agent-only check any more, the `terminal:write` scope and its limits are the control). This is the most sensitive call of the API: the text reaches whatever runs in the pane, with the instance's privileges (push key, tokens, a shell in the web container). Every gate below must pass or nothing is typed.
 
 | Gate | Refusal |
 |---|---|
 | Token holds `terminal:write`, and the stored token still obeys the issue rules, checked again on every call (never combined with `deploy`/`lifecycle`, a non-empty IP allow-list that matches the client, 7 days at most from creation, a non-empty instance-pattern list; 1 day by default) | `403 token_not_permitted` (a row edited in the database stops working) |
 | The instance exists, its project is in the token and an instance pattern matches the id. These three cases answer identically, so a token cannot probe which instances exist | `404 not_found`, `"No such instance."` |
-| The project's **Terminal input over the API** switch is on (Project, Keys & secrets; off by default, admin only, asks for the password again, audited as `project.api-terminal`). It is not part of the CLI, the export or the import, so no script turns it on | `409 terminal_write_disabled` |
 | The instance is running | `409 instance_not_running` |
 | `pane` is `tty1` or `tty2` (the sidebar and the `general` window cannot be named); the pane is found by its `tty1`/`tty2` tag, or by position only in a window with exactly two untagged shells; a split window without tags has no addressable pane | `400 invalid_pane`, `404` |
 | `text` is one line of plain text: valid UTF-8, at most 4096 bytes, no control, format (bidi, zero-width), separator or unassigned character (so no newline and no escape), and it does not start with `!`, `/` or `#` (the agent reads those as a shell command, a slash command or a memory note). Key names such as `C-c` are plain text, never keys | `422` |
 | Rate limit: one call per 2 seconds and 6 per minute per token, and 10 per minute per instance across all tokens | `429` with `Retry-After` |
-| The pane's foreground command is the agent (`claude`), read twice: when the call is accepted and again immediately before the keys are sent. An agent started with `ddev exec` (what a Fleet agent pane runs) shows `ddev` on the host, so it is recognised by looking into the instance container (`ddev-<instance>-<service>`): the host command must be `ddev exec [-s/--service, -d/--dir, --raw] claude ...`, exactly one terminal session of the container must carry that command, and every foreground leaf process of its terminal must be `claude` or descend from `claude` inside that process group (the agent's own background shells and subagent commands stay in its group; so does a program whose parent exited, while the agent is in the group, unless a shell is on its chain), and a shell among those leaves must be running a command (`-c`), not an interactive one; any other flag, zero or several sessions, or a failed lookup fails closed. A shell, an editor, `ssh`, `sudo` or anything else is refused; so is a pane that is no longer in the instance's own window | `409 pane_not_agent` (the problem carries `detected`: `pane_command` and a `reason`, so a caller can tell a shell from a false negative), `409 pane_changed` |
-| The agent pane does not show the usage-limit dialog (see "Terminal read"): typing into it would answer the dialog. Nothing is typed; the problem document carries `usage_limit_resets_at` | `409 usage_limited` |
+| The pane is the instance's own live pane, found again immediately before the keys are sent (what runs in it does not matter: an agent, a shell, anything) | `409 pane_changed` |
+| An agent pane does not show the usage-limit dialog (see "Terminal read"): typing into it would answer the dialog. A shell or other pane is not checked, whatever text it shows. Nothing is typed; the problem document carries `usage_limit_resets_at` | `409 usage_limited` |
 | The call is recorded first, as `pending`, and finished as `sent` or `failed`: a row in `api_call` (token, client address, pane, foreground command, length, sha256 of the original text and the text up to 4 KiB with token-like secrets masked) and an `api.terminal.write` audit entry. If either cannot be written, nothing is sent | `503 audit_unavailable` |
 
-The answer is `{instance, pane, foreground, length, sha256, enter, call}`. `enter` presses Enter after the text; without it the text only lands in the agent's input line. Denials are audited as `api.denied` with their reason, at most 20 rows a minute per token (further refusals are answered without a row). `api_call` rows are deleted with the job retention (`FLEET_JOB_RETENTION_DAYS`, 90 days). The admin Audit log page lists the latest terminal calls with their text. Enter is sent only if the agent is still in the foreground after the text was typed.
+The answer is `{instance, pane, foreground, length, sha256, enter, call}`. `enter` presses Enter after the text; without it the text only lands in the agent's input line. Denials are audited as `api.denied` with their reason, at most 20 rows a minute per token (further refusals are answered without a row). `api_call` rows are deleted with the job retention (`FLEET_JOB_RETENTION_DAYS`, 90 days). The admin Audit log page lists the latest terminal calls with their text. Enter is sent only if the pane still exists in the instance's window after the text was typed (and, for an agent pane, does not show the usage-limit dialog).
 
-**Nudging reliably.** The text is typed with `send-keys -l`, then after a short pause (300 ms) Enter goes as a separate keystroke, so Claude Code does not take text plus Enter for a paste (where Enter is a newline). Fleet then reads the input box back: if the text is still there it sends Enter once more. Before each Enter (the first and the retry) it checks again that the pane still runs the agent; if the agent went away during a pause, no Enter is sent, the call is refused as `409 pane_not_agent`, and the typed text is left in the pane (it is not cleared). The pauses add about 0.9 s to a call with `enter`. The answer carries `submit`: `submitted`, `retried` (second Enter was needed), `unconfirmed` (still in the box after the retry: read the pane and decide), or `typed` (`enter` was false). A greyed suggestion is never counted as typed text. The documented SSH fallback does the same by hand: `tmux -L fleet send-keys -t fleet:<win>.2 -l "<text>"`, wait a second, `tmux -L fleet send-keys -t fleet:<win>.2 Enter`, then read the pane (and check `input.suggestion` through the API) before sending again. Pane times such as `done 9:06 AM` are UTC.
+**Nudging reliably.** The text is typed with `send-keys -l`, then after a short pause (300 ms) Enter goes as a separate keystroke, so Claude Code does not take text plus Enter for a paste (where Enter is a newline). Fleet then reads the input box back: if the text is still there it sends Enter once more. Before each Enter (the first and the retry) it checks again that the pane still exists in the instance's window; if it is gone during a pause, no Enter is sent, the call is refused as `409 pane_changed`, and the typed text is left in the pane. The input-box read-back is for the agent's prompt; for a shell the answer is `submitted`. The pauses add about 0.9 s to a call with `enter`. The answer carries `submit`: `submitted`, `retried` (second Enter was needed), `unconfirmed` (still in the box after the retry: read the pane and decide), or `typed` (`enter` was false). A greyed suggestion is never counted as typed text. The documented SSH fallback does the same by hand: `tmux -L fleet send-keys -t fleet:<win>.2 -l "<text>"`, wait a second, `tmux -L fleet send-keys -t fleet:<win>.2 Enter`, then read the pane (and check `input.suggestion` through the API) before sending again. Pane times such as `done 9:06 AM` are UTC.
 
-**Starting an agent so terminal input works.** Detection reads the live process tree of the pane only; the template, and the command it declares for `tty2`, play no part. What is recognised:
-
-- `claude` as the pane's foreground command;
-- `ddev exec [-s/--service, -d/--dir, --raw] claude ...` (the form a Fleet agent pane runs).
-
-What is not recognised: a DDEV custom command such as `ddev claude`, `ddev ssh` followed by `claude`, or any other wrapper. The host sees `ddev claude ...`, not `ddev exec ...`, so the lookup into the container stops and fails closed with `409 pane_not_agent`; `detected.reason` then reads "the pane foreground is not a ddev exec of the agent". A hand-started agent under the `default` template (where `tty2` is an interactive shell) works the same as one under an agent template, as long as it is launched with `ddev exec claude ...` (plus any flags or environment your own `ddev claude` command adds). The SSH fallback below has no such check. The host command must appear in full in the container's session line (DDEV's `bash -c set -eu && ( ... )` wrapper is fine).
-
-**What this does not prevent.** The foreground check reduces host takeover to agent takeover; it does not remove it: an agent told to run commands can run them with its own privileges, and the check and the keystroke are two tmux calls, so a pane that changes in those few milliseconds is a residual race (the re-check narrows it, the evidence row shows what was sent). Accepted residual risks: a process that renames itself `claude` passes the check; an open permission prompt in the agent receives the text as an answer; a `!` bash mode left in the agent's input buffer by an earlier input turns the next line into a command. A program the agent started in its own process group that reads the terminal (rare: an agent's commands normally get no terminal input) would receive the text instead of the agent. Turn the switch on only for projects whose agents an orchestrator must nudge, keep the token's IP list and instance patterns tight, and revoke it when the work is done.
-
+**Running commands without SSH.** A pane that holds a shell takes a command like any text: type it into `tty1` (a plain shell in the template `default`), then read the output back with `GET /api/v1/instances/{id}/terminal`. Keep the token's instance patterns and IP list tight and revoke it when the work is done. Accepted residual risks: an open permission prompt in an agent receives the text as an answer, and the pane can change between the check and the keystroke (the evidence row shows what was sent).
 
 Each accepted write is audited as `api.write` (actor `token:<id>:<name>`, subject: the operation, the target, the job and the client address). The jobs record the trigger `api`. The token id is the stable identifier; the name is informational and can be reused. Names cannot contain `:`, so the actor splits unambiguously into `token`, id and name.
 

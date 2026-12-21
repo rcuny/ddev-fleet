@@ -28,7 +28,7 @@ final class AutheliaUsersFileSyncTest extends KernelTestCase
     {
         $em = $this->setUpFleetDatabase();
         $this->repository = new UserRepository($em);
-        $this->service = new UserService($this->repository, new PasswordPolicy(), new AdminGroup('fleet-admins'));
+        $this->service = new UserService($this->repository, new PasswordPolicy(), new AdminGroup('fleet-admins'), \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $paths = self::getContainer()->get(FleetPaths::class);
         self::assertInstanceOf(FleetPaths::class, $paths);
         $this->paths = $paths;

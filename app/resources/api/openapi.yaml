@@ -5,7 +5,7 @@ info:
   summary: Orchestration API of a Fleet host.
   description: |
     JSON over HTTPS under `/api/v1`, authenticated with a service token (`Authorization: Bearer <token>`).
-    Every response carries `X-Request-Id`. Errors are RFC 9457 `application/problem+json`. Anything that runs `ddev`
+    Every response carries `X-Request-Id`; one made with a valid token also carries `X-Fleet-Token-Expires-In` (seconds the token still lives). Errors are RFC 9457 `application/problem+json`. Anything that runs `ddev`
     or `git` is a job: the write endpoints answer `202` with a job reference to poll. Additive changes only inside v1.
     Hand-maintained; `tests/Functional/Api/OpenApiContractTest.php` fails when a route and this file disagree.
     Written in docs/reference/16-openapi.md.
@@ -43,6 +43,35 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/RateLimited"}
         "200": {description: The token, content: {application/json: {schema: {$ref: "#/components/schemas/TokenSelf"}}}}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/tokens/self/renew:
+    post:
+      operationId: renewTokenSelf
+      summary: "The caller's token swaps itself for a fresh one (same name, scopes and restrictions); the old one is revoked at once. Allowed until 90 days after the first approval, then a person approves again. terminal:write tokens never renew. The new secret is returned once."
+      tags: [host]
+      x-scope: any
+      responses:
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "201": {description: The successor token (secret shown once), content: {application/json: {schema: {$ref: "#/components/schemas/TokenRenewed"}}}}
+        default: {$ref: "#/components/responses/Problem"}
+  /api/v1/auth/enrol:
+    post:
+      operationId: enrolWithCode
+      summary: Exchange a one-time enrolment code for a token (public; no bearer token). The code is minted by a project member on "My API tokens", single use, valid 10 minutes.
+      tags: [host]
+      x-scope: any
+      x-public: true
+      security: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [code], properties: {code: {type: string, description: "XXXX-XXXX-XXXX, case and dashes ignored"}}}}}
+      responses:
+        "400": {description: "invalid_code: the code is unknown, expired or already used (the same answer for every reason)", content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "201": {description: "The token, shown once: id, name, scopes, projects, expires_at and the secret as `token`", content: {application/json: {schema: {type: object}}}}
         default: {$ref: "#/components/responses/Problem"}
   /api/v1/host:
     get:
@@ -331,7 +360,7 @@ paths:
         default: {$ref: "#/components/responses/Problem"}
     post:
       operationId: writeInstanceTerminal
-      summary: "Type one line of text into the agent pane (tty1 or tty2) of an instance. Needs the project's opt-in, a running instance and the agent in the foreground, never a shell. Recorded with its text before it is sent."
+      summary: "Type one line of text into a pane (tty1 or tty2) of a running instance, whatever runs there (an agent or a shell). Recorded with its text before it is sent."
       tags: [instances]
       x-scope: terminal:write
       parameters:
@@ -353,14 +382,14 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: "Conflict: pane_not_agent (a shell is in the foreground; the problem carries `detected` with pane_command and reason) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
+          description: "Conflict: instance_not_running, pane_changed (the pane went away before the call completed) or usage_limited (the agent shows its usage-limit dialog; nothing was typed; the problem carries usage_limit_resets_at)."
           content:
             application/problem+json:
               schema:
                 type: object
                 properties:
                   type: {type: string}
-                  code: {type: string, enum: [pane_not_agent, usage_limited]}
+                  code: {type: string, enum: [instance_not_running, pane_changed, usage_limited]}
                   usage_limit_resets_at: {type: [string, "null"]}
         "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
@@ -825,6 +854,19 @@ components:
         action: {type: [string, "null"]}
         decision: {type: [string, object, "null"]}
         job_id: {type: [integer, "null"]}
+    TokenRenewed:
+      type: object
+      required: [token, id, name, scopes, projects, expires_at, expires_in_seconds, renewal_limit_at, rotated_from]
+      properties:
+        token: {type: string, description: The new secret. Shown once; store it before anything else.}
+        id: {type: [integer, string]}
+        name: {type: string}
+        scopes: {type: array, items: {type: string}}
+        projects: {type: array, items: {type: string}}
+        expires_at: {type: string, format: date-time}
+        expires_in_seconds: {type: integer}
+        renewal_limit_at: {type: string, format: date-time, description: After this moment the lineage cannot renew itself.}
+        rotated_from: {type: [integer, string, "null"]}
     TokenSelf:
       type: object
       required: [id, name, description, prefix_hint, scopes, projects, instance_globs, ip_allow, created_by, created_at, expires_at, expires_in_seconds, last_used_at, last_used_ip, rotated_from]

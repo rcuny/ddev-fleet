@@ -1,0 +1,80 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}API token profiles · {{ parent() }}{% endblock %}
+
+{#- Needs: profiles, projects (names), scopes, default_days, max_days. -#}
+{% block content %}
+    <twig:PageHeader title="API token profiles" description="What a member of a project may mint for themselves. The member picks a profile and confirms their password; nothing beyond the profile is possible." />
+
+    <div class="mt-6 grid gap-6">
+        <p class="text-sm text-ink-muted"><a class="underline" href="{{ path('api_tokens') }}">Back to API tokens</a>. terminal:write and lifecycle:destroy are never part of a profile.</p>
+
+        {% if profiles|length == 0 %}
+            <p class="rounded-md border border-hairline p-4 text-sm text-ink-muted" data-testid="api-token-profile-empty">No profiles yet. Without a profile only an administrator can mint a token.</p>
+        {% else %}
+            <twig:Table>
+                <twig:Table:Caption class="sr-only">API token profiles</twig:Table:Caption>
+                <twig:Table:Header>
+                    <twig:Table:Row>
+                        <twig:Table:Head>Profile</twig:Table:Head>
+                        <twig:Table:Head>Project</twig:Table:Head>
+                        <twig:Table:Head>Scopes</twig:Table:Head>
+                        <twig:Table:Head>Lifetime</twig:Table:Head>
+                        <twig:Table:Head>Actions</twig:Table:Head>
+                    </twig:Table:Row>
+                </twig:Table:Header>
+                <twig:Table:Body>
+                    {% for p in profiles %}
+                        <twig:Table:Row data-testid="api-token-profile-row">
+                            <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">
+                                <span class="font-medium">{{ p.name }}</span> <span class="text-ink-muted">#{{ p.id }}</span>
+                                {% if p.description %}<br><span class="text-xs text-ink-muted">{{ p.description }}</span>{% endif %}
+                            </twig:Table:Cell>
+                            <twig:Table:Cell>{{ p.project }}</twig:Table:Cell>
+                            <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">{{ p.scopes|join(', ') }}{% if p.instanceGlobs %}<br><span class="text-xs text-ink-muted">instances {{ p.instanceGlobs|join(', ') }}</span>{% endif %}</twig:Table:Cell>
+                            <twig:Table:Cell>{{ p.lifetimeDays }} days</twig:Table:Cell>
+                            <twig:Table:Cell>
+                                <form method="post" action="{{ path('api_token_profile_delete', {id: p.id}) }}" data-testid="api-token-profile-delete-form">
+                                    {{ include('setup/_csrf.html.twig') }}
+                                    <twig:Button type="submit" variant="destructive" class="h-11 md:h-8" data-testid="api-token-profile-delete">Remove</twig:Button>
+                                </form>
+                            </twig:Table:Cell>
+                        </twig:Table:Row>
+                    {% endfor %}
+                </twig:Table:Body>
+            </twig:Table>
+        {% endif %}
+
+        <twig:Card data-testid="api-token-profile-add">
+            <twig:Card:Header>
+                <twig:Card:Title>New profile</twig:Card:Title>
+                <twig:Card:Description>You are asked for your password again. A member of the project can then mint a token with exactly these scopes, for this project only.</twig:Card:Description>
+            </twig:Card:Header>
+            <twig:Card:Content>
+                <form method="post" action="{{ path('api_token_profile_create') }}" class="grid gap-3" data-testid="api-token-profile-create-form">
+                    {{ include('setup/_csrf.html.twig') }}
+                    <twig:Label for="profile-name">Name</twig:Label>
+                    <twig:Input id="profile-name" name="name" required maxlength="32" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-11 md:h-8" />
+                    <twig:Label for="profile-project">Project</twig:Label>
+                    <select id="profile-project" name="project" required class="h-11 rounded-md border border-hairline bg-transparent px-3 text-sm md:h-8">
+                        {% for name in projects %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                    </select>
+                    <twig:Label for="profile-description">Description</twig:Label>
+                    <twig:Input id="profile-description" name="description" maxlength="255" class="h-11 md:h-8" />
+                    <fieldset class="grid gap-2">
+                        <legend class="text-sm font-medium">Scopes</legend>
+                        {% for scope in scopes %}
+                            <label class="flex items-center gap-2 font-normal text-ink-body"><input type="checkbox" name="scopes[]" value="{{ scope.value }}" class="size-4"> <span class="font-mono text-xs">{{ scope.value }}</span></label>
+                        {% endfor %}
+                    </fieldset>
+                    <twig:Label for="profile-globs">Instance patterns (terminal scopes)</twig:Label>
+                    <twig:Input id="profile-globs" name="instance_globs" class="h-11 md:h-8" autocomplete="off" aria-describedby="profile-globs-help" />
+                    <p id="profile-globs-help" class="text-sm text-ink-muted">Only terminal scopes read these patterns. With none, the other scopes reach every instance of the project.</p>
+                    <twig:Label for="profile-days">Lifetime in days (1 to {{ max_days }})</twig:Label>
+                    <twig:Input id="profile-days" name="lifetime_days" value="{{ default_days }}" inputmode="numeric" pattern="[1-9]\d{0,2}" class="h-11 md:h-8" autocomplete="off" />
+                    <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="api-token-profile-create">Create profile</twig:Button>
+                </form>
+            </twig:Card:Content>
+        </twig:Card>
+    </div>
+{% endblock %}

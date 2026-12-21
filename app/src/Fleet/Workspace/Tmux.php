@@ -32,7 +32,7 @@ final readonly class Tmux
     /** What the home window was called before 1.1.x; a window with that name is renamed. */
     public const string LEGACY_HOME_WINDOW = 'host';
     public const int SIDEBAR_WIDTH = 50;
-    /** What sendToAgent() reports: typed only (no Enter asked), submitted, submitted after a second Enter, or still in the input box. */
+    /** What typeInto() reports: typed only (no Enter asked), submitted, submitted after a second Enter, or still in the input box. */
     public const string SEND_TYPED = 'typed';
     public const string SEND_SUBMITTED = 'submitted';
     public const string SEND_RETRIED = 'retried';
@@ -46,7 +46,7 @@ final readonly class Tmux
     public const int COMMAND_MAX = 4096;
     public const float TIMEOUT = 15.0;
 
-    /** The only foreground commands API terminal input may reach (FLE-286): the agent, never a shell or any other program. */
+    /** The foreground commands that count as the agent: they get the usage-limit checks (FLE-368). Terminal input reaches any pane since FLE-425. */
     public const array AGENTS = ['claude'];
 
     /** The timeout of the `docker exec ... ps` that looks inside an instance container (FLE-352). */
@@ -284,13 +284,14 @@ final readonly class Tmux
     }
 
     /**
-     * The pane API terminal input would type into, found strictly and checked: tty1 or tty2 by its `tty1`/`tty2` tag (or, in an
+     * The pane API terminal input would type into, found strictly: tty1 or tty2 by its `tty1`/`tty2` tag (or, in an
      * untagged window with exactly two shells, by position; a window with any other number of shells has no addressable pane),
-     * never the sidebar and never `general`. Null when the pane does not exist; the foreground command is read now.
+     * never the sidebar and never `general`. Null when the pane does not exist. The foreground command is read now and only
+     * reported (FLE-425: any pane takes input); {@see TerminalPane::isAgent()} says whether it is verified to be the agent.
      *
      * @throws WorkspaceException
      */
-    public function agentPane(string $instanceId, Pane $pane): ?AgentPane
+    public function terminalPane(string $instanceId, Pane $pane): ?TerminalPane
     {
         self::assertId($instanceId);
         if (Pane::Sidebar === $pane) {
@@ -309,15 +310,21 @@ final readonly class Tmux
         }
 
         $why = null;
-        $effective = $this->effectiveForeground($instanceId, $state, $why);
+        // A plain shell is not an agent: no container lookup for it.
+        if (\in_array($state['command'], self::SHELLS, true)) {
+            $effective = null;
+            $why = 'the pane foreground is a shell';
+        } else {
+            $effective = $this->effectiveForeground($instanceId, $state, $why);
+        }
 
-        return new AgentPane($target->id, $effective['display'] ?? $state['command'], $effective['command'] ?? null, null === $effective ? self::detail($state, $why) : null);
+        return new TerminalPane($target->id, $effective['display'] ?? $state['command'], $effective['command'] ?? null, null === $effective ? self::detail($state, $why) : null);
     }
 
     /**
-     * Types $text (no control characters; the caller validated it) into an agent pane, then Enter when asked. Re-reads the pane
-     * immediately before sending and refuses unless it is still the same pane of the same window, alive, with an agent in the
-     * foreground. tmux cannot check and send atomically: what is left is the time between that read and the keystroke, a few
+     * Types $text (no control characters; the caller validated it) into a pane (an agent, a shell or anything else, FLE-425),
+     * then Enter when asked. Re-reads the pane immediately before sending and refuses unless it is still the same pane of the
+     * same window and alive. tmux cannot check and send atomically: what is left is the time between that read and the keystroke, a few
      * milliseconds (the residual risk is documented in docs/reference/15-api.md).
      *
      * Enter is a separate keystroke after a short pause (FLE-359: text and Enter in one burst can reach Claude Code as a paste,
@@ -327,29 +334,29 @@ final readonly class Tmux
      *
      * @throws WorkspaceException
      */
-    public function sendToAgent(string $instanceId, AgentPane $pane, string $text, bool $enter): string
+    public function typeInto(string $instanceId, TerminalPane $pane, string $text, bool $enter): string
     {
         self::assertId($instanceId);
         if ('' === $text || \strlen($text) > self::COMMAND_MAX || 1 === preg_match('/[\x00-\x1f\x7f]/', $text)) {
             throw new WorkspaceException('The text is empty, too long, or contains a control character.');
         }
         $state = $this->paneState($pane->id);
-        if (null === $state || $state['window'] !== $instanceId || $state['dead'] || null === $this->effectiveForeground($instanceId, $state)) {
-            throw new WorkspaceException('The pane is no longer running an agent.');
+        if (null === $state || $state['window'] !== $instanceId || $state['dead']) {
+            throw new WorkspaceException('The pane is gone or no longer belongs to the instance.');
         }
 
         $this->must(['send-keys', '-t', $pane->id, '-l', '--', $text], 'send the keys');
         if ($enter) {
             $this->pause();
             // Again between the text and Enter: if the agent is gone, the text is left unsubmitted rather than run by a shell.
-            $this->assertStillAgent($instanceId, $pane, 'before Enter');
+            $this->assertStillPresent($instanceId, $pane, 'before Enter');
             $this->must(['send-keys', '-t', $pane->id, 'Enter'], 'send Enter');
             $this->pause();
             if (!$this->stillInInput($pane->id, $text)) {
                 return self::SEND_SUBMITTED;
             }
             // The retry Enter follows a pause too: the agent may have exited meanwhile, and a shell would run the typed text.
-            $this->assertStillAgent($instanceId, $pane, 'before the second Enter');
+            $this->assertStillPresent($instanceId, $pane, 'before the second Enter');
             $this->must(['send-keys', '-t', $pane->id, 'Enter'], 'send Enter again');
             $this->pause();
 
@@ -359,15 +366,15 @@ final readonly class Tmux
         return self::SEND_TYPED;
     }
 
-    /** @throws WorkspaceException when the pane is no longer the instance's live agent pane (no Enter must follow) */
-    private function assertStillAgent(string $instanceId, AgentPane $pane, string $when): void
+    /** @throws WorkspaceException when the pane is no longer the instance's live pane, or an agent pane shows its usage-limit dialog (no Enter must follow) */
+    private function assertStillPresent(string $instanceId, TerminalPane $pane, string $when): void
     {
         $state = $this->paneState($pane->id);
-        if (null === $state || $state['window'] !== $instanceId || $state['dead'] || null === $this->effectiveForeground($instanceId, $state)) {
-            throw new WorkspaceException(\sprintf('The pane stopped running an agent %s; Enter was not sent.', $when));
+        if (null === $state || $state['window'] !== $instanceId || $state['dead']) {
+            throw new WorkspaceException(\sprintf('The pane is gone or no longer belongs to the instance %s; Enter was not sent.', $when));
         }
-        // A usage-limit dialog may have appeared during the pause: never submit text into it (FLE-368).
-        if (null !== $this->usageLimitOf($pane->id)) {
+        // A usage-limit dialog may have appeared during the pause: never submit text into it (FLE-368). Agent panes only.
+        if ($pane->isAgent() && null !== $this->usageLimitOf($pane->id)) {
             throw new WorkspaceException(\sprintf('The agent showed its usage-limit dialog %s; Enter was not sent.', $when));
         }
     }
@@ -457,8 +464,8 @@ final readonly class Tmux
         return $this->usageLimitOf($target->id);
     }
 
-    /** The same read for a pane {@see agentPane()} just found: no second lookup of the window between the check and the keys. */
-    public function usageLimitOfAgent(AgentPane $pane): ?UsageLimit
+    /** The same read for a pane {@see terminalPane()} just found: no second lookup of the window between the check and the keys. */
+    public function usageLimitOfPane(TerminalPane $pane): ?UsageLimit
     {
         return $this->usageLimitOf($pane->id);
     }

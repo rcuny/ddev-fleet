@@ -5,6 +5,11 @@ framework:
             policy: sliding_window
             limit: 10
             interval: '15 minutes'
+        # The public enrolment-code exchange (App\Api\Enrol\EnrolController, FLE-423), per client address.
+        enrol_exchange:
+            policy: sliding_window
+            limit: 10
+            interval: '15 minutes'
         # Reveals of a secret value (App\Fleet\Secrets\RevealThrottle), per signed-in user. A refusal is audited.
         secret_reveal:
             policy: sliding_window
@@ -66,7 +71,13 @@ when@test:
             class: Symfony\Component\RateLimiter\Storage\InMemoryStorage
     framework:
         rate_limiter:
+            # FLE-409: in memory, so no PHPUnit lane shares a cache pool directory with another one (Symfony 8.2 clears the
+            # rate-limiter pool at each kernel test shutdown; a clear from another lane reset the count mid-test).
+            setup_token:
+                storage_service: fleet.test.reveal_storage
             upgrade_check:
+                storage_service: fleet.test.reveal_storage
+            enrol_exchange:
                 storage_service: fleet.test.reveal_storage
             reauth:
                 storage_service: fleet.test.reveal_storage

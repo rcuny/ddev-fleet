@@ -77,7 +77,7 @@ final class SetupFixture
         $this->settings = new HostSettingsRepository($em);
         $this->users = new UserRepository($em);
         $this->keys = new SshKeyRepository($em);
-        $this->userService = new UserService($this->users, new PasswordPolicy(), $this->admins);
+        $this->userService = new UserService($this->users, new PasswordPolicy(), $this->admins, TestMemberTokenRevoker::make($em, $this->clock));
         $this->store = new SecretStore(new SecretRepository($em), new SecretBox(new SecretKeyFile($paths)), $this->clock);
         new SecretKeyFile($paths)->ensure();
 

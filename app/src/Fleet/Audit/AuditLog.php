@@ -63,6 +63,13 @@ final readonly class AuditLog
     public const string API_TOKEN_EXPIRE = 'api_token.expire';
     /** A reminder: a token expires within the warning window (once a day per token, FLE-289). */
     public const string API_TOKEN_EXPIRING = 'api_token.expiring';
+    /** FLE-422: an administrator defined or removed a token profile; the subject names the project, profile and scopes. */
+    public const string API_TOKEN_PROFILE_CREATE = 'api_token.profile.create';
+    public const string API_TOKEN_PROFILE_DELETE = 'api_token.profile.delete';
+    /** FLE-423: a member minted an enrolment code; a client exchanged one for a token; an exchange was refused. */
+    public const string API_ENROL_MINT = 'api_token.enrol.mint';
+    public const string API_ENROL_EXCHANGE = 'api_token.enrol.exchange';
+    public const string API_ENROL_DENIED = 'api_token.enrol.denied';
     /** A refused API call: bad, expired or revoked token, scope or project refusal, IP refusal, rate limit. */
     public const string API_DENIED = 'api.denied';
     /** A write the API accepted (deploy, redeploy, start, stop, destroy, retry); the subject names the target and the job. */
@@ -81,9 +88,6 @@ final readonly class AuditLog
 
     /** The retention pass destroyed (or, on a dry run, did not record) a project's old `ci-` instance; the subject is `<id>/<days>d` (FLE-367). */
     public const string INSTANCE_RETENTION = 'instance.retention';
-
-    /** An admin turned a project's API terminal input on or off. */
-    public const string PROJECT_API_TERMINAL = 'project.api-terminal';
 
     /** An admin turned a project's privileged compose overrides on or off (FLE-298). */
     public const string PROJECT_PRIVILEGED_OVERRIDES = 'project.privileged-overrides';

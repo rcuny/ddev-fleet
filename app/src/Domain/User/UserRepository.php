@@ -118,6 +118,9 @@ final readonly class UserRepository
      * Runs $change under the write lock: it joins the transaction already open, or opens one (see transactional()). Use
      * it for a change that reads before it writes (an existence check), so no other writer slips in between.
      *
+     * When a transaction is already open, $change joins it and a failure is left to the outer caller to roll back: this
+     * method neither commits nor rolls back that outer transaction. Only the transaction it opens itself is rolled back.
+     *
      * @param \Closure(): mixed $change
      */
     public function write(\Closure $change): void

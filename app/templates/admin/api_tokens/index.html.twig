@@ -7,6 +7,7 @@
     <twig:PageHeader title="API tokens" description="Service tokens for the HTTP API. A token is shown once, when it is made; only its hash is kept." />
 
     <div class="mt-6 grid gap-6">
+        <p class="text-sm text-ink-muted"><a class="underline" href="{{ path('api_token_profiles') }}" data-testid="api-token-profiles-link">Token profiles</a>: what a project member may mint for themselves.</p>
         {% if issued %}
             <twig:Card data-testid="api-token-secret">
                 <twig:Card:Header>
@@ -84,7 +85,7 @@
                                 {% if t.description %}<br><span class="text-xs text-ink-muted">{{ t.description }}</span>{% endif %}
                             </twig:Table:Cell>
                             <twig:Table:Cell class="whitespace-normal [overflow-wrap:anywhere]">
-                                {{ t.scopes|join(', ') }}<br><span class="text-xs text-ink-muted">{{ t.projects|join(', ') }}{% if t.ipAllow %} · from {{ t.ipAllow|join(', ') }}{% endif %}</span>
+                                {{ t.scopes|join(', ') }}<br><span class="text-xs text-ink-muted">{{ t.projects|join(', ') }}{% if t.ipAllow %} · from {{ t.ipAllow|join(', ') }}{% endif %}{% if t.owner %} · minted by {{ t.owner }}{% endif %}</span>
                             </twig:Table:Cell>
                             <twig:Table:Cell>{{ t.expiresAt|date('Y-m-d H:i', 'UTC') }}</twig:Table:Cell>
                             <twig:Table:Cell>{% if t.lastUsedAt %}{{ t.lastUsedAt|date('Y-m-d H:i', 'UTC') }}<br><span class="text-xs text-ink-muted">{{ t.lastUsedIp }}</span>{% else %}never{% endif %}</twig:Table:Cell>
@@ -127,7 +128,7 @@
                         {% for scope in scopes %}
                             <label class="flex items-center gap-2 font-normal text-ink-body"><input type="checkbox" name="scopes[]" value="{{ scope.value }}" class="size-4"> <span class="font-mono text-xs">{{ scope.value }}</span></label>
                         {% endfor %}
-                        <p class="text-xs text-ink-muted">terminal:write cannot be combined with deploy or lifecycle and needs an allowed address.</p>
+                        <p class="text-xs text-ink-muted">terminal:write cannot be combined with deploy or lifecycle, lives at most 7 days and is locked to an address: leave the field empty to lock it to your own address.</p>
                     </fieldset>
                     <twig:Label for="api-token-projects">Projects (names, separated by commas; * for a read-only token)</twig:Label>
                     <twig:Input id="api-token-projects" name="projects" required class="h-11 md:h-8" autocomplete="off" />

@@ -162,6 +162,9 @@ final class OpenApiContractTest extends AdminTestCase
         $jid = (string) $job->id();
         $i3Created = new InstanceRepository($em)->find('acme--i3')?->createdAt()->format(\DATE_ATOM) ?? '';
         $readOnly = $this->token->secret;
+        $issuer = self::getContainer()->get(ApiTokenIssuer::class);
+        self::assertInstanceOf(ApiTokenIssuer::class, $issuer);
+        $renewable = $issuer->issue('renewable', 'test', [ApiScope::Read], ['acme'], [], [], new \DateTimeImmutable('+30 days'), 'cli')->secret;
 
         $calls = [
             ['GET', '/api/v1/openapi.json', ''],
@@ -189,6 +192,7 @@ final class OpenApiContractTest extends AdminTestCase
             ['POST', '/api/v1/jobs/'.$jid.'/retry', ''],
             ['POST', '/api/v1/instances:destroy-batch', '{"ids":["acme--i1"],"if_match":{"acme--i1":"'.$created.'"}}'],
             // Error and conflict responses: each must be declared by its operation and fit the Problem schema.
+            ['POST', '/api/v1/tokens/self/renew', '', $renewable, [], 201],
             ['GET', '/api/v1/host', '', 'flt_nope', [], 401],
             ['POST', '/api/v1/instances/acme--i2/stop', '', $readOnly, [], 403],
             ['GET', '/api/v1/jobs/999999', '', null, [], 404],

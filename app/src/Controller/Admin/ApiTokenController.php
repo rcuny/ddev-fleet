@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Admin;
 
+use App\Api\Http\ClientAddress;
 use App\Api\Token\ApiTokenIssuer;
 use App\Api\Token\ApiTokenPolicy;
 use App\Api\Token\ApiTokenWatch;
@@ -66,6 +67,11 @@ final class ApiTokenController extends AbstractController
 
             return $this->back();
         }
+        $ipAllow = self::words($request->request->getString('ip_allow'));
+        if ([] === $ipAllow && \in_array(ApiScope::TerminalWrite, $scopes, true)) {
+            // terminal:write is locked to the address of the person who approves it here, never to the server's.
+            $ipAllow = [ClientAddress::of($request)];
+        }
         $lifetime = '' === $days ? ApiTokenPolicy::defaultLifetimeDays($scopes) : (int) $days;
 
         try {
@@ -75,7 +81,7 @@ final class ApiTokenController extends AbstractController
                 $scopes,
                 self::words($request->request->getString('projects')),
                 self::words($request->request->getString('instance_globs')),
-                self::words($request->request->getString('ip_allow')),
+                $ipAllow,
                 $this->clock->now()->modify('+'.$lifetime.' days'),
                 $this->actor->name(),
             );

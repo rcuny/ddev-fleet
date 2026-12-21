@@ -29,11 +29,11 @@ use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * `POST /api/v1/instances/{id}/terminal` (scope `terminal:write`, FLE-286): types one line of text into the agent pane (tty1 or
- * tty2) of an instance. The most dangerous call of the API, so every gate is checked in this order and each one stops it:
- * scope, the project in the token, the instance pattern in the token, the project's opt-in (off by default, admin only),
- * a running instance, the text allow-list, two rate limits, then the pane itself (found strictly, in the instance's own window,
- * foreground command must be the agent, never a shell). The evidence (`api_call`, with the text) and the audit entry are written
+ * `POST /api/v1/instances/{id}/terminal` (scope `terminal:write`, FLE-286): types one line of text into a pane (tty1 or
+ * tty2) of an instance, whatever runs there: an agent, a shell or anything else (FLE-425; the per-project switch and the
+ * agent-only check are gone, the token scope is the authority). The most dangerous call of the API, so every gate is checked in
+ * this order and each one stops it: scope, the project in the token, the instance pattern in the token, a running instance, the
+ * text allow-list, rate limits, then the pane itself (found strictly, in the instance's own window). The evidence (`api_call`, with the text) and the audit entry are written
  * BEFORE the keys are sent: when either cannot be written the call fails with 503 and nothing is typed.
  */
 final readonly class TerminalWriteController
@@ -76,12 +76,6 @@ final readonly class TerminalWriteController
 
             throw ApiProblem::notFound('No such instance.');
         }
-        $project = $instance->project();
-        if (!$project->allowApiTerminal()) {
-            $this->deny($token->tokenId(), $token->getUserIdentifier(), 'terminal_write_disabled', $id, $ip);
-
-            throw ApiProblem::conflict('terminal_write_disabled', 'Terminal input over the API is not enabled for this project. An administrator turns it on in the project settings.');
-        }
         if (InstanceState::Running !== $instance->state()) {
             throw ApiProblem::conflict('instance_not_running', 'The instance is not running.');
         }
@@ -113,20 +107,15 @@ final readonly class TerminalWriteController
         }
 
         try {
-            $target = $this->tmux->agentPane($id, $pane);
+            $target = $this->tmux->terminalPane($id, $pane);
         } catch (WorkspaceException) {
             throw new ApiProblem(503, 'terminal_unavailable', 'The terminal could not be reached.');
         }
         if (null === $target) {
             throw ApiProblem::notFound('That instance has no such terminal pane.');
         }
-        if (!$target->isAgent()) {
-            $this->deny($token->tokenId(), $token->getUserIdentifier(), 'pane_not_agent', $id.' '.$paneName.' foreground='.self::safe($target->command), $ip);
-
-            throw new ApiProblem(409, 'pane_not_agent', 'The pane is not running the agent; terminal input is only sent to an agent, never to a shell.', [], ['detected' => ['pane_command' => $target->command, 'reason' => $target->detail]]);
-        }
-
-        $limited = $this->tmux->usageLimitOfAgent($target);
+        // The dialog is the agent's: a shell that merely shows similar text is not at a usage limit.
+        $limited = $target->isAgent() ? $this->tmux->usageLimitOfPane($target) : null;
         if (null !== $limited) {
             $this->deny($token->tokenId(), $token->getUserIdentifier(), 'usage_limited', $id.' '.$paneName, $ip);
 
@@ -149,13 +138,13 @@ final readonly class TerminalWriteController
         }
 
         try {
-            $submit = $this->tmux->sendToAgent($id, $target, $text, $enter);
+            $submit = $this->tmux->typeInto($id, $target, $text, $enter);
         } catch (WorkspaceException) {
             $this->finish($call, ApiCall::FAILED);
             // Keys may already have been typed before the send gave up: the owner is told all the same.
             $this->notifier->written($call);
 
-            throw ApiProblem::conflict('pane_changed', 'The pane stopped running the agent before the call completed; Enter was not sent.');
+            throw ApiProblem::conflict('pane_changed', 'The pane went away or changed before the call completed; Enter was not sent.');
         }
         $this->finish($call, ApiCall::SENT);
         $this->notifier->written($call);
