@@ -76,8 +76,8 @@ final class IdentitySyncTest extends KernelTestCase
         $projects = new ProjectRepository($em);
         $accessRepository = new ProjectAccessRepository($em);
         $admins = new AdminGroup('fleet-admins');
-        $this->accounts = new UserService($this->users, new PasswordPolicy(), $admins);
-        $this->access = new ProjectAccessService($this->users, $projects, $accessRepository);
+        $this->accounts = new UserService($this->users, new PasswordPolicy(), $admins, \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
+        $this->access = new ProjectAccessService($this->users, $projects, $accessRepository, \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $this->applier = new RecordingApplier();
 
         $twig = SystemTemplates::twig();

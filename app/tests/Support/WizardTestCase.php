@@ -162,7 +162,7 @@ abstract class WizardTestCase extends WebTestCase
 
     protected function createAdmin(string $username = 'root', string $password = self::PASSWORD): void
     {
-        new UserService($this->users(), new PasswordPolicy(), new AdminGroup('fleet-admins'))->upsertAdmin($username, 'Root Admin', 'root@example.com', $password);
+        new UserService($this->users(), new PasswordPolicy(), new AdminGroup('fleet-admins'), TestMemberTokenRevoker::make($this->em(), new \Symfony\Component\Clock\NativeClock()))->upsertAdmin($username, 'Root Admin', 'root@example.com', $password);
     }
 
     protected function completeSetupInDatabase(): void

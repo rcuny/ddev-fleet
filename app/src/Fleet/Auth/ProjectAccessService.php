@@ -26,7 +26,7 @@ final readonly class ProjectAccessService
         private UserRepository $users,
         private ProjectRepository $projects,
         private ProjectAccessRepository $access,
-        private ?MemberTokenRevoker $tokens = null,
+        private MemberTokenRevoker $tokens,
     ) {
     }
 
@@ -63,10 +63,13 @@ final readonly class ProjectAccessService
         if (null === $row) {
             return false;
         }
-        $this->access->remove($row);
-        $this->access->flush();
-        // FLE-431: tokens the member minted for this project die with their access.
-        $this->tokens?->revokeForProjectAccess($username, $projectName);
+        // One transaction (FLE-434): the membership never goes while a token minted through it stays live.
+        $this->users->write(function () use ($row, $username, $projectName): void {
+            $this->access->remove($row);
+            $this->access->flush();
+            // FLE-431: tokens the member minted for this project die with their access.
+            $this->tokens->revokeForProjectAccess($username, $projectName);
+        });
 
         return true;
     }
@@ -95,20 +98,22 @@ final readonly class ProjectAccessService
         $removed = array_values(array_diff($current, array_keys($wanted)));
         sort($added, \SORT_STRING);
 
-        foreach ($added as $name) {
-            $this->access->add(new ProjectAccess($user, $wanted[$name]));
-        }
-        foreach ($removed as $name) {
-            $project = $this->projects->findByName($name);
-            $row = null === $project ? null : $this->access->find($user, $project);
-            if (null !== $row) {
-                $this->access->remove($row);
+        $this->users->write(function () use ($added, $removed, $user, $wanted, $username): void {
+            foreach ($added as $name) {
+                $this->access->add(new ProjectAccess($user, $wanted[$name]));
             }
-        }
-        $this->access->flush();
-        foreach ($removed as $name) {
-            $this->tokens?->revokeForProjectAccess($username, $name);
-        }
+            foreach ($removed as $name) {
+                $project = $this->projects->findByName($name);
+                $row = null === $project ? null : $this->access->find($user, $project);
+                if (null !== $row) {
+                    $this->access->remove($row);
+                }
+            }
+            $this->access->flush();
+            foreach ($removed as $name) {
+                $this->tokens->revokeForProjectAccess($username, $name);
+            }
+        });
 
         return ['added' => $added, 'removed' => $removed];
     }

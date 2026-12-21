@@ -77,6 +77,9 @@ final readonly class ApiTokenRepository
     }
 
     /**
+     * Runs $work in one transaction (BEGIN IMMEDIATE on SQLite, see SqliteImmediateTransactionMiddleware): it joins an
+     * open one. A read-then-write such as the per-profile cap cannot interleave with another writer.
+     *
      * @template T
      *
      * @param callable(): T $work

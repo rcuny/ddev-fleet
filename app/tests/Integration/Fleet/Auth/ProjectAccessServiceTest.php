@@ -38,10 +38,10 @@ final class ProjectAccessServiceTest extends KernelTestCase
         $this->em = $this->setUpFleetDatabase();
         $this->users = new UserRepository($this->em);
         $this->projects = new ProjectRepository($this->em);
-        $this->service = new ProjectAccessService($this->users, $this->projects, new ProjectAccessRepository($this->em));
+        $this->service = new ProjectAccessService($this->users, $this->projects, new ProjectAccessRepository($this->em), \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $this->projectService = new ProjectService($this->projects, new NamedPortRepository($this->em), new FakeInstanceGuard());
 
-        $accounts = new UserService($this->users, new PasswordPolicy(), new AdminGroup('fleet-admins'));
+        $accounts = new UserService($this->users, new PasswordPolicy(), new AdminGroup('fleet-admins'), \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $accounts->upsertAdmin('alice', 'Alice', 'alice@example.com', 'correct horse battery staple');
         $accounts->upsertAdmin('bob', 'Bob', 'bob@example.com', 'correct horse battery staple');
         foreach (['blog', 'demo', 'shop'] as $name) {
@@ -176,5 +176,22 @@ final class ProjectAccessServiceTest extends KernelTestCase
         $members = new ProjectAccessRepository($this->em)->membersByProject();
 
         self::assertSame(['blog' => [], 'demo' => ['alice', 'bob'], 'shop' => []], $members);
+    }
+
+    public function testAFailingRevokeRollsBackTheMembershipRemovalAndPropagates(): void
+    {
+        $this->service->grant('alice', 'blog');
+        self::getContainer()->get(\App\Api\Token\ApiTokenIssuer::class)->issue('ci', 'd', [\App\Domain\ApiToken\ApiScope::Read], ['blog'], [], ['192.0.2.0/24'], new \DateTimeImmutable('+10 days'), 'alice', null, 'alice', 1);
+        $this->em->getConnection()->executeStatement("CREATE TRIGGER fail_revoke BEFORE UPDATE ON api_token BEGIN SELECT RAISE(ABORT, 'revoke failed'); END");
+
+        try {
+            $this->service->revoke('alice', 'blog');
+            self::fail('The failing revoke must propagate.');
+        } catch (\Throwable $e) {
+            self::assertStringContainsString('revoke failed', $e->getMessage());
+        }
+        $this->em->clear();
+        self::assertSame(1, $this->rowCount(), 'the membership is still there');
+        self::assertSame(['blog'], $this->service->projectsOf('alice'));
     }
 }

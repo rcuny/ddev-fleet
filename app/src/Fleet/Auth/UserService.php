@@ -22,7 +22,7 @@ final readonly class UserService
         private UserRepository $users,
         private PasswordPolicy $policy,
         private AdminGroup $admins,
-        private ?MemberTokenRevoker $tokens = null,
+        private MemberTokenRevoker $tokens,
     ) {
     }
 
@@ -124,12 +124,16 @@ final readonly class UserService
     public function setEnabled(string $username, bool $enabled): User
     {
         $user = $this->users->findByUsername($username) ?? throw UnknownUser::named($username);
-        $user->setEnabled($enabled);
-        $this->users->save($user);
-        if (!$enabled) {
-            // FLE-431: a disabled account keeps no API tokens it minted.
-            $this->tokens?->revokeAllOwnedBy($username);
-        }
+        // One transaction (FLE-434): the account is never disabled while a token it minted stays live. A failing revoke
+        // rolls the change back and propagates.
+        $this->users->write(function () use ($user, $enabled, $username): void {
+            $user->setEnabled($enabled);
+            $this->users->save($user);
+            if (!$enabled) {
+                // FLE-431: a disabled account keeps no API tokens it minted.
+                $this->tokens->revokeAllOwnedBy($username);
+            }
+        });
 
         return $user;
     }
@@ -182,9 +186,11 @@ final readonly class UserService
     public function delete(string $username): void
     {
         $user = $this->users->findByUsername($username) ?? throw UnknownUser::named($username);
-        // Before the removal: revoking flushes, and the user must still be whole then.
-        $this->tokens?->revokeAllOwnedBy($username);
-        $this->users->remove($user);
+        // One transaction (FLE-434). Revoke before the removal: revoking flushes, and the user must still be whole then.
+        $this->users->write(function () use ($user, $username): void {
+            $this->tokens->revokeAllOwnedBy($username);
+            $this->users->remove($user);
+        });
     }
 
     /**

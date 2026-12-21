@@ -32,7 +32,7 @@ final class UserServiceTest extends KernelTestCase
     {
         $em = $this->setUpFleetDatabase();
         $this->repository = new UserRepository($em);
-        $this->service = new UserService($this->repository, new PasswordPolicy(), new AdminGroup('fleet-admins'));
+        $this->service = new UserService($this->repository, new PasswordPolicy(), new AdminGroup('fleet-admins'), \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
     }
 
     protected function tearDown(): void
@@ -242,5 +242,42 @@ final class UserServiceTest extends KernelTestCase
         $user = new User('alice', 'Alice', 'a@example.com', password_hash('x', \PASSWORD_ARGON2ID));
         $this->expectException(\InvalidArgumentException::class);
         $user->changePasswordHash('plaintext-password');
+    }
+
+    /** A token the account minted, and a trigger that makes every later revoke (an UPDATE of api_token) fail. */
+    private function armFailingRevoke(string $owner): void
+    {
+        self::getContainer()->get(\App\Api\Token\ApiTokenIssuer::class)->issue('ci', 'd', [\App\Domain\ApiToken\ApiScope::Read], ['blog'], [], ['192.0.2.0/24'], new \DateTimeImmutable('+10 days'), $owner, null, $owner, 1);
+        $this->entityManager()->getConnection()->executeStatement("CREATE TRIGGER fail_revoke BEFORE UPDATE ON api_token BEGIN SELECT RAISE(ABORT, 'revoke failed'); END");
+    }
+
+    public function testAFailingRevokeRollsBackTheDisableAndPropagates(): void
+    {
+        $this->service->upsertAdmin('alice', 'Alice', 'alice@example.com', self::PASSWORD);
+        $this->armFailingRevoke('alice');
+
+        try {
+            $this->service->setEnabled('alice', false);
+            self::fail('The failing revoke must propagate.');
+        } catch (\Throwable $e) {
+            self::assertStringContainsString('revoke failed', $e->getMessage());
+        }
+        $this->entityManager()->clear();
+        self::assertTrue($this->repository->findByUsername('alice')?->isEnabled(), 'the disable was rolled back');
+    }
+
+    public function testAFailingRevokeRollsBackTheDeleteAndPropagates(): void
+    {
+        $this->service->upsertAdmin('alice', 'Alice', 'alice@example.com', self::PASSWORD);
+        $this->armFailingRevoke('alice');
+
+        try {
+            $this->service->delete('alice');
+            self::fail('The failing revoke must propagate.');
+        } catch (\Throwable $e) {
+            self::assertStringContainsString('revoke failed', $e->getMessage());
+        }
+        $this->entityManager()->clear();
+        self::assertNotNull($this->repository->findByUsername('alice'), 'the delete was rolled back');
     }
 }

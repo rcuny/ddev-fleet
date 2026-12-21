@@ -150,6 +150,58 @@ final class ApiTokenProfileTest extends AdminTestCase
         self::assertStringContainsString('/account/reauth', (string) $this->client->getResponse()->headers->get('Location'));
     }
 
+    public function testTheMintFormComesBackFilledAfterTheReauthDetour(): void
+    {
+        $this->defineProfile();
+        $this->as('member');
+        $this->open('/account/tokens');
+        $profileId = (string) $this->profiles()->all()[0]->id();
+
+        $this->post('/account/tokens/mint', ['profile' => $profileId, 'label' => 'ci-bot']);
+        self::assertStringContainsString('/account/reauth', (string) $this->client->getResponse()->headers->get('Location'));
+        $this->memberConfirms();
+        $this->open('/account/tokens');
+        self::assertStringContainsString('value="ci-bot"', $this->body());
+        self::assertStringContainsString('value="'.$profileId.'" selected', $this->body());
+
+        // Shown once: a later visit starts with an empty form.
+        $this->open('/account/tokens');
+        self::assertStringNotContainsString('value="ci-bot"', $this->body());
+    }
+
+    public function testAStaleMintFormDraftIsIgnored(): void
+    {
+        $this->defineProfile();
+        $this->as('member');
+        $this->open('/account/tokens');
+        $profileId = (string) $this->profiles()->all()[0]->id();
+
+        $this->post('/account/tokens/mint', ['profile' => $profileId, 'label' => 'ci-bot']);
+        $session = $this->client->getRequest()->getSession();
+        $draft = $session->get('account_token_draft');
+        self::assertIsArray($draft);
+        $draft['at'] -= 11 * 60;
+        $session->set('account_token_draft', $draft);
+        $session->save();
+
+        $this->memberConfirms();
+        $this->open('/account/tokens');
+        self::assertStringNotContainsString('value="ci-bot"', $this->body(), 'a draft older than 10 minutes is dropped');
+    }
+
+    public function testTheRevokerIsWiredIntoEveryServiceThatMustCallIt(): void
+    {
+        // FLE-434: the three services take MemberTokenRevoker as a required argument, so a wiring slip fails the container build.
+        // This resolves each from the real container and checks the revoker is the container's own instance.
+        $this->em();
+        $revoker = $this->container()->get(\App\Api\Token\MemberTokenRevoker::class);
+        foreach ([UserService::class, \App\Fleet\Auth\ProjectAccessService::class, \App\Api\Token\ApiTokenProfileService::class] as $class) {
+            $service = $this->container()->get($class);
+            $property = new \ReflectionProperty($service, \App\Api\Token\ApiTokenProfileService::class === $class ? 'revoker' : 'tokens');
+            self::assertSame($revoker, $property->getValue($service), $class);
+        }
+    }
+
     public function testAMemberCannotUseAProfileOfAnotherProject(): void
     {
         $this->confirmPassword();
