@@ -108,7 +108,7 @@ final readonly class ApiTokenProfileService
      *
      * @throws InvalidApiTokenRequest
      */
-    public function mint(ApiTokenProfile $profile, string $owner, string $label): IssuedToken
+    public function mint(ApiTokenProfile $profile, string $owner, string $label, string $via = ''): IssuedToken
     {
         $now = $this->clock->now();
         $active = 0;
@@ -135,7 +135,7 @@ final readonly class ApiTokenProfileService
             null,
             $owner,
             $profile->id(),
-            \sprintf('(profile:%d:%s, minted by %s)', $profile->id(), $profile->name(), $owner),
+            \sprintf('(profile:%d:%s, minted by %s%s)', $profile->id(), $profile->name(), $owner, '' === $via ? '' : ', '.$via),
         );
     }
 }

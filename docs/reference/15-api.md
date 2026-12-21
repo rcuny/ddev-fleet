@@ -79,6 +79,12 @@ An administrator defines **token profiles** on `/admin/api-token-profiles` (re-a
 
 A project member opens **My API tokens** (`/account/tokens`), picks a profile of one of their projects, confirms their password and receives the token once. A member holds at most 5 active tokens per profile and can revoke the tokens they minted, and only those. The token records its owner and profile; the audit log shows the member as the actor of `api_token.create` and `api_token.revoke`, with the profile in the subject. Defining and removing a profile is audited as `api_token.profile.create` and `api_token.profile.delete`. Removing a profile does not revoke tokens already minted from it. Anything beyond a profile (deploy and destroy outside it, terminal input) stays with administrators.
 
+### One-time enrolment code
+
+For a client that has no token yet (a remote sandbox, a headless container): on **My API tokens** a member picks a profile and chooses **Connect a client** (password again). Fleet shows a code `XXXX-XXXX-XXXX` once: single use, valid 10 minutes, for the member's own use, at most 5 unused codes at a time. Only its sha256 digest is stored. The client runs `fleet_api.py login <host> --code XXXX-XXXX-XXXX`, which calls `POST /api/v1/auth/enrol` with `{"code": "..."}` and gets `201` with the token, minted from the profile exactly as on the page (same policy, same limit of 5 active tokens, same owner). The client writes `FLEET_API_TOKEN` and `FLEET_API_URL` to `.env.fleet` (mode 0600, other keys kept) and prints only the token's id, name, scopes, projects and expiry.
+
+This is the one public API endpoint: it has no bearer token and no Authelia gate (like the rest of `/api/v1/*`), the code is the credential. It is limited to 10 attempts per client address and 15 minutes, counting every attempt, and every failure (unknown, expired, used, profile removed, no room) is the same `400 invalid_code`, so it never reveals whether a code, profile or project exists. The audit log records `api_token.enrol.mint` (actor: the member), `api_token.enrol.exchange` and `api_token.enrol.denied` (actor: `enrol:<address>`, with the reason, never the code). A code cannot carry `terminal:write` or `lifecycle:destroy`, because a profile cannot. CI keeps administrator-minted tokens: a code is for one exchange.
+
 ## Limits
 
 | Limit | Value |

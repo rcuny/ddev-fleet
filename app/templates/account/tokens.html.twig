@@ -7,6 +7,23 @@
     <twig:PageHeader title="My API tokens" description="Mint a token for the HTTP API from a profile an administrator defined for your project. You confirm your password; the token is shown once." />
 
     <div class="mt-6 grid gap-6">
+        {% if code %}
+            <twig:Card data-testid="account-token-code">
+                <twig:Card:Header>
+                    <twig:Card:Title>Enrolment code for {{ code_profile }}</twig:Card:Title>
+                    <twig:Card:Description>Valid {{ code_minutes }} minutes, usable once. On the client run <code>login &lt;this host&gt; --code {{ code }}</code>; the token goes straight into <code>.env.fleet</code> and is never shown.</twig:Card:Description>
+                </twig:Card:Header>
+                <twig:Card:Content class="grid gap-2" data-controller="clipboard">
+                    <twig:Label for="account-token-code-value">Code</twig:Label>
+                    <div class="flex gap-2">
+                        <twig:Input id="account-token-code-value" readonly value="{{ code }}" data-clipboard-target="source" data-testid="account-token-code-value" autocomplete="off" class="h-11 min-w-0 flex-1 font-mono md:h-8" />
+                        <twig:Button variant="outline" type="button" data-action="clipboard#copy" class="h-11 md:h-8">Copy</twig:Button>
+                    </div>
+                    <p class="text-xs text-ink-muted"><span data-clipboard-target="status" aria-live="polite" class="text-brand-darker dark:text-brand"></span></p>
+                </twig:Card:Content>
+            </twig:Card>
+        {% endif %}
+
         {% if issued %}
             <twig:Card data-testid="account-token-secret">
                 <twig:Card:Header>
@@ -42,7 +59,10 @@
                         </select>
                         <twig:Label for="account-token-label">Name (optional)</twig:Label>
                         <twig:Input id="account-token-label" name="label" maxlength="32" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-11 md:h-8" />
-                        <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-mint-submit">Mint token</twig:Button>
+                        <div class="flex flex-wrap gap-2">
+                            <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-mint-submit">Mint token</twig:Button>
+                            <twig:Button type="submit" variant="outline" formaction="{{ path('account_token_code') }}" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-code-submit">Connect a client (one-time code)</twig:Button>
+                        </div>
                     </form>
                 {% endif %}
             </twig:Card:Content>

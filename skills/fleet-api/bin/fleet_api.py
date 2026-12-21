@@ -227,6 +227,62 @@ class FleetApi:
         return self.get("/host/capacity", project=project, template=template)
 
 
+# -- login with a one-time enrolment code (FLE-423)
+def _env_lines(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def write_env(path, values):
+    """Sets KEY=value lines in `path`, keeping every other line; the file is 0600 and replaced atomically."""
+    lines = _env_lines(path)
+    for key, val in values.items():
+        new = f"{key}={val}"
+        for i, line in enumerate(lines):
+            if line.split("=", 1)[0].strip() == key:
+                lines[i] = new
+                break
+        else:
+            lines.append(new)
+    tmp = f"{path}.tmp{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)
+
+
+def enrol(host, code, env_file=".env.fleet", opener=None, timeout=30):
+    """Exchanges a one-time code (`POST /api/v1/auth/enrol`, no token) and writes the token to `env_file` only.
+    Returns the token's public facts (never the secret)."""
+    base = host.strip().rstrip("/")
+    if "://" not in base:
+        base = "https://" + base
+    check_base_url(base)
+    req = urllib.request.Request(base + "/api/v1/auth/enrol", data=json.dumps({"code": code.strip()}).encode(),
+                                 headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+    try:
+        with (opener or _NO_REDIRECT_OPEN)(req, timeout=timeout) as r:
+            payload, status = r.read(), r.status
+    except urllib.error.HTTPError as e:
+        payload, status = e.read(), e.code
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ApiError(0, "network", mask(e)) from None
+    try:
+        doc = json.loads(payload) if payload else {}
+    except ValueError:
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    if status != 201 or not doc.get("token"):
+        raise ApiError(status, doc.get("code", ""), doc.get("detail") or doc.get("title") or "login failed", doc)
+    _LITERALS.add(doc["token"])
+    write_env(env_file, {"FLEET_API_TOKEN": doc["token"], "FLEET_API_URL": base})
+    return {k: doc.get(k) for k in ("id", "name", "scopes", "projects", "expires_at")} | {"env_file": env_file}
+
+
 # -- CLI
 def _print(doc):
     print(json.dumps(doc, indent=2, sort_keys=True))
@@ -235,6 +291,10 @@ def _print(doc):
 def _build_parser():
     p = argparse.ArgumentParser(prog="fleet_api.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
+    lg = sub.add_parser("login", help="exchange a one-time enrolment code for a token, written to .env.fleet only")
+    lg.add_argument("host", help="the Fleet host or base URL")
+    lg.add_argument("--code", required=True, help="the code from 'My API tokens' > Connect a client")
+    lg.add_argument("--env-file", default=".env.fleet")
     sub.add_parser("token-check", help="show this token's scopes, projects and expiry")
     li = sub.add_parser("instances", help="list instances (all pages)")
     for f in ("project", "branch", "state", "label"):
@@ -312,6 +372,9 @@ def run(args, api):
 def main(argv=None, environ=None, opener=None):
     args = _build_parser().parse_args(argv)
     try:
+        if args.cmd == "login":
+            _print(enrol(args.host, args.code, args.env_file, opener=opener))
+            return 0
         return run(args, FleetApi(environ=environ, opener=opener))
     except ApiError as e:
         print(f"error: {e}", file=sys.stderr)
