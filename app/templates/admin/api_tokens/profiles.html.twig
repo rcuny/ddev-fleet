@@ -68,7 +68,8 @@
                         {% endfor %}
                     </fieldset>
                     <twig:Label for="profile-globs">Instance patterns (terminal scopes)</twig:Label>
-                    <twig:Input id="profile-globs" name="instance_globs" class="h-11 md:h-8" autocomplete="off" />
+                    <twig:Input id="profile-globs" name="instance_globs" class="h-11 md:h-8" autocomplete="off" aria-describedby="profile-globs-help" />
+                    <p id="profile-globs-help" class="text-sm text-ink-muted">Only terminal scopes read these patterns. With none, the other scopes reach every instance of the project.</p>
                     <twig:Label for="profile-days">Lifetime in days (1 to {{ max_days }})</twig:Label>
                     <twig:Input id="profile-days" name="lifetime_days" value="{{ default_days }}" inputmode="numeric" pattern="[1-9]\d{0,2}" class="h-11 md:h-8" autocomplete="off" />
                     <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="api-token-profile-create">Create profile</twig:Button>

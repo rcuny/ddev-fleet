@@ -37,6 +37,7 @@ final readonly class ApiTokenProfileService
         private ApiTokenIssuer $issuer,
         private AuditLog $audit,
         private ClockInterface $clock,
+        private ?MemberTokenRevoker $revoker = null,
     ) {
     }
 
@@ -94,11 +95,15 @@ final readonly class ApiTokenProfileService
         return $profile;
     }
 
-    /** Removes the profile. Tokens already minted from it keep working until they expire or are revoked. */
+    /** Removes the profile and revokes the tokens minted from it (FLE-431). */
     public function delete(ApiTokenProfile $profile, string $actor): void
     {
         $subject = \sprintf('profile:%d:%s project:%s', $profile->id(), $profile->name(), $profile->project());
+        $id = $profile->id();
         $this->profiles->remove($profile);
+        if (null !== $id) {
+            $this->revoker?->revokeForProfile($id);
+        }
         $this->audit->record($actor, AuditLog::API_TOKEN_PROFILE_DELETE, $subject);
     }
 
@@ -122,6 +127,14 @@ final readonly class ApiTokenProfileService
         }
         $name = '' === $label ? $profile->name() : $label;
         $scopes = array_values(array_filter(array_map(ApiScope::tryFrom(...), $profile->scopes())));
+        // Defence in depth (FLE-431): the stored row may have been edited since define().
+        foreach ($scopes as $scope) {
+            if (\in_array($scope, self::FORBIDDEN, true)) {
+                throw new InvalidApiTokenRequest(\sprintf('%s cannot be minted from a profile.', $scope->value));
+            }
+        }
+        $expiresAt = $now->modify('+'.$profile->lifetimeDays().' days');
+        ApiTokenPolicy::validate($scopes, [$profile->project()], [], $now, $expiresAt);
 
         return $this->issuer->issue(
             $name,
@@ -130,7 +143,7 @@ final readonly class ApiTokenProfileService
             [$profile->project()],
             $profile->instanceGlobs(),
             [],
-            $now->modify('+'.$profile->lifetimeDays().' days'),
+            $expiresAt,
             $owner,
             null,
             $owner,

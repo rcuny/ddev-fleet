@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Fleet\Auth;
 
+use App\Api\Token\MemberTokenRevoker;
 use App\Domain\Project\ProjectAccess;
 use App\Domain\Project\ProjectAccessRepository;
 use App\Domain\Project\ProjectRepository;
@@ -25,6 +26,7 @@ final readonly class ProjectAccessService
         private UserRepository $users,
         private ProjectRepository $projects,
         private ProjectAccessRepository $access,
+        private ?MemberTokenRevoker $tokens = null,
     ) {
     }
 
@@ -63,6 +65,8 @@ final readonly class ProjectAccessService
         }
         $this->access->remove($row);
         $this->access->flush();
+        // FLE-431: tokens the member minted for this project die with their access.
+        $this->tokens?->revokeForProjectAccess($username, $projectName);
 
         return true;
     }
@@ -102,6 +106,9 @@ final readonly class ProjectAccessService
             }
         }
         $this->access->flush();
+        foreach ($removed as $name) {
+            $this->tokens?->revokeForProjectAccess($username, $name);
+        }
 
         return ['added' => $added, 'removed' => $removed];
     }
