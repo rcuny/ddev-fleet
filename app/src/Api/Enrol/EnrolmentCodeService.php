@@ -11,7 +11,11 @@ use App\Domain\ApiToken\ApiEnrolmentCode;
 use App\Domain\ApiToken\ApiEnrolmentCodeRepository;
 use App\Domain\ApiToken\ApiTokenProfile;
 use App\Domain\ApiToken\ApiTokenProfileRepository;
+use App\Domain\Project\ProjectAccessRepository;
+use App\Domain\Project\ProjectRepository;
+use App\Domain\User\UserRepository;
 use App\Fleet\Audit\AuditLog;
+use App\Fleet\Auth\AdminGroup;
 use Psr\Clock\ClockInterface;
 
 /**
@@ -31,8 +35,12 @@ final readonly class EnrolmentCodeService
         private ApiEnrolmentCodeRepository $codes,
         private ApiTokenProfileRepository $profiles,
         private ApiTokenProfileService $profileService,
+        private ProjectRepository $projects,
         private AuditLog $audit,
         private ClockInterface $clock,
+        private UserRepository $users,
+        private ProjectAccessRepository $access,
+        private AdminGroup $adminGroup,
     ) {
     }
 
@@ -85,6 +93,11 @@ final readonly class EnrolmentCodeService
 
             return null;
         }
+        if (!$this->ownerMayStillMint($stored->owner(), $profile->project())) {
+            $this->audit->record('enrol:'.$clientAddress, AuditLog::API_ENROL_DENIED, \sprintf('owner %s no longer a member of project %s', $stored->owner(), $profile->project()));
+
+            return null;
+        }
         try {
             $issued = $this->profileService->mint($profile, $stored->owner(), '', \sprintf('via enrolment code from %s', $clientAddress));
         } catch (InvalidApiTokenRequest $e) {
@@ -95,6 +108,21 @@ final readonly class EnrolmentCodeService
         $this->audit->record('enrol:'.$clientAddress, AuditLog::API_ENROL_EXCHANGE, \sprintf('token:%d profile:%d:%s owner:%s', $issued->token->id(), $profile->id(), $profile->name(), $stored->owner()));
 
         return $issued;
+    }
+
+    /** The minting owner must still be an enabled, non-site-only member (or administrator) of the profile's project. */
+    private function ownerMayStillMint(string $owner, string $project): bool
+    {
+        $user = $this->users->findByUsername($owner);
+        if (null === $user || !$user->isEnabled() || $user->isSiteOnly()) {
+            return false;
+        }
+        if ($this->adminGroup->includes($user)) {
+            return true;
+        }
+        $row = $this->projects->findByName($project);
+
+        return null !== $row && ($this->access->isMember($owner, $row) || $user->isInGroup($project));
     }
 
     public static function normalise(string $code): ?string

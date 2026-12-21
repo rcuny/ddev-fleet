@@ -32,7 +32,7 @@ final readonly class EnrolController
     public function __invoke(Request $request): JsonResponse
     {
         $address = ClientAddress::of($request);
-        $limit = $this->limiter->create($address)->consume();
+        $limit = $this->limiter->create(self::limiterKey($address))->consume();
         if (!$limit->isAccepted()) {
             throw ApiProblem::rateLimited($limit->getRetryAfter()->getTimestamp() - time());
         }
@@ -46,7 +46,7 @@ final readonly class EnrolController
         }
         $token = $issued->token;
 
-        return new JsonResponse([
+        $response = new JsonResponse([
             'token' => $issued->secret,
             'id' => $token->id(),
             'name' => $token->name(),
@@ -54,5 +54,19 @@ final readonly class EnrolController
             'projects' => $token->projects(),
             'expires_at' => $token->expiresAt()->format(\DATE_ATOM),
         ], 201);
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
+    }
+
+    /** An IPv6 client owns a whole /64, so it is throttled as that prefix, not as the one address it can rotate. */
+    private static function limiterKey(string $address): string
+    {
+        $packed = filter_var($address, \FILTER_VALIDATE_IP, \FILTER_FLAG_IPV6) ? inet_pton($address) : false;
+        if (false === $packed) {
+            return $address;
+        }
+
+        return bin2hex(substr($packed, 0, 8)).'/64';
     }
 }
