@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\ApiToken;
 
+use App\Doctrine\UtcDateTimeImmutableType;
 use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class ApiTokenRepository
@@ -50,6 +51,41 @@ final readonly class ApiTokenRepository
     public function hasSuccessor(int $id): bool
     {
         return null !== $this->em->getRepository(ApiToken::class)->findOneBy(['rotatedFrom' => $id]);
+    }
+
+    /**
+     * Revokes the token only if it is still active, in one conditional UPDATE, so two concurrent renewals cannot both win.
+     * Returns false (and changes nothing) when another request revoked it first.
+     */
+    public function revokeIfActive(ApiToken $token, \DateTimeImmutable $now): bool
+    {
+        $changed = (int) $this->em->createQueryBuilder()
+            ->update(ApiToken::class, 't')
+            ->set('t.revokedAt', ':now')
+            ->where('t.id = :id')
+            ->andWhere('t.revokedAt IS NULL')
+            ->setParameter('now', $now, UtcDateTimeImmutableType::NAME)
+            ->setParameter('id', $token->id())
+            ->getQuery()
+            ->execute();
+        if (1 !== $changed) {
+            return false;
+        }
+        $this->em->refresh($token);
+
+        return true;
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $work
+     *
+     * @return T
+     */
+    public function transactional(callable $work): mixed
+    {
+        return $this->em->wrapInTransaction($work);
     }
 
     public function save(ApiToken $token): void
