@@ -918,30 +918,6 @@ final class SecretPagesTest extends AdminTestCase
         self::assertSame('blog/off', array_values(array_filter($this->audit(), static fn (array $e): bool => 'project.container-ssh' === $e[1]))[0][2]);
     }
 
-    public function testTheApiTerminalSwitchIsOffByDefaultNeedsConfirmAndReauthAndIsAudited(): void
-    {
-        $this->makeProject();
-        self::assertStringContainsString('is <strong>off</strong>', $this->open('/admin/projects/blog/keys')->filter('[data-testid=api-terminal-state]')->html());
-
-        // No confirmation: nothing changes. No recent re-auth: the challenge, nothing changes.
-        $this->post('/admin/projects/blog/keys/api-terminal', ['allow_api_terminal' => '1']);
-        self::assertFalse($this->apiTerminal());
-        $this->post('/admin/projects/blog/keys/api-terminal', ['allow_api_terminal' => '1', 'confirm' => '1']);
-        self::assertStringContainsString('/admin/reauth', (string) $this->client->getResponse()->headers->get('Location'));
-        self::assertFalse($this->apiTerminal());
-
-        $this->confirmPassword();
-        $this->post('/admin/projects/blog/keys/api-terminal', ['allow_api_terminal' => '1', 'confirm' => '1']);
-        self::assertResponseRedirects('/admin/projects/blog/keys');
-        self::assertTrue($this->apiTerminal());
-        $this->post('/admin/projects/blog/keys/api-terminal', ['allow_api_terminal' => '1', 'confirm' => '1']);
-        $this->post('/admin/projects/blog/keys/api-terminal', ['allow_api_terminal' => '0']);
-        self::assertFalse($this->apiTerminal());
-
-        $rows = array_values(array_filter($this->audit(), static fn (array $e): bool => 'project.api-terminal' === $e[1]));
-        self::assertSame(['blog/off', 'blog/on'], array_map(static fn (array $e): string => $e[2], $rows));
-    }
-
     public function testThePrivilegedOverridesSwitchIsOffByDefaultNeedsConfirmAndReauthAndIsAudited(): void
     {
         $this->makeProject();
@@ -970,24 +946,6 @@ final class SecretPagesTest extends AdminTestCase
         self::assertNotNull($project);
 
         return $project->allowPrivilegedOverrides();
-    }
-
-    public function testTheApiTerminalSwitchNeedsAValidCsrfToken(): void
-    {
-        $this->makeProject();
-        $this->post('/admin/projects/blog/keys/api-terminal', ['_token' => 'wrong', 'allow_api_terminal' => '1', 'confirm' => '1']);
-
-        self::assertResponseStatusCodeSame(403);
-        self::assertFalse($this->apiTerminal());
-    }
-
-    private function apiTerminal(): bool
-    {
-        $this->em()->clear();
-        $project = new ProjectRepository($this->em())->findByName('blog');
-        self::assertNotNull($project);
-
-        return $project->allowApiTerminal();
     }
 
     public function testGitOverSshNeedsAValidCsrfToken(): void

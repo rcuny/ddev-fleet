@@ -37,7 +37,6 @@ final class ApiTerminalWriteTest extends AdminTestCase
         foreach (['acme', 'demo'] as $name) {
             $project = new Project($name, \sprintf('https://git.example.com/%s/blog.git', $name));
             $project->changeDefaults('develop', 'full');
-            $project->changeAllowApiTerminal('acme' === $name);
             new ProjectRepository($em)->save($project);
             new TemplateRepository($em)->save(new Template($project, 'full'));
             $instance = new Instance($project, 'fle-1', 'full', 'develop', 'admin');
@@ -146,7 +145,9 @@ final class ApiTerminalWriteTest extends AdminTestCase
 
     public function testTheOwnerIsAlertedWhenTheSendFailsAfterTheKeysMayHaveBeenTyped(): void
     {
-        $this->window('acme--fle-1', ['claude', 'bash']);
+        // The pane vanishes between the check and the send (the re-read fails): the keys may not have been typed, the owner is told.
+        $this->window('acme--fle-1', ['claude']);
+        $this->runner()->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(1, '', "can't find pane"));
         $hub = $this->recordingHub();
 
         $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'hello']);
@@ -235,36 +236,16 @@ final class ApiTerminalWriteTest extends AdminTestCase
     }
 
     #[DataProvider('foregrounds')]
-    public function testRefusedWhenTheForegroundIsNotTheAgent(string $command): void
+    public function testTypesIntoAnyForegroundAShellIncluded(string $command): void
     {
-        $this->window('acme--fle-1', [$command]);
+        // FLE-425: the pane need not run an agent.
+        $this->window('acme--fle-1', [$command, $command]);
 
-        $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'rm -rf ~']);
+        $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'drush status']);
 
-        self::assertResponseStatusCodeSame(409);
-        // FLE-390: the refusal says what was detected.
-        $body = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertSame('pane_not_agent', $body['code'] ?? null);
-        self::assertSame($command, $body['detected']['pane_command'] ?? null);
-        self::assertArrayHasKey('reason', $body['detected']);
-        self::assertSame(0, $this->sendCalls());
-        self::assertSame([], $this->evidence());
-        self::assertContains('api.denied', array_column($this->audit(), 0));
-    }
-
-    public function testRefusedWhenThePaneStopsRunningTheAgentBetweenTheCheckAndTheSend(): void
-    {
-        // The race: claude at the check, a shell at the re-check. Nothing is typed and the row says failed.
-        $this->window('acme--fle-1', ['claude', 'bash']);
-
-        $body = $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'hello']);
-
-        self::assertResponseStatusCodeSame(409);
-        self::assertSame('pane_changed', $body['code'] ?? $body['type'] ?? null);
-        self::assertSame(0, $this->sendCalls());
-        $rows = $this->evidence();
-        self::assertCount(1, $rows);
-        self::assertSame(ApiCall::FAILED, $rows[0]->outcome());
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(1, $this->sendCalls());
+        self::assertCount(1, $this->evidence());
     }
 
     public function testRefusedWhenThePaneMovedToAnotherWindowBetweenTheCheckAndTheSend(): void
@@ -336,17 +317,6 @@ final class ApiTerminalWriteTest extends AdminTestCase
 
         self::assertResponseStatusCodeSame(503);
         self::assertSame(0, $this->sendCalls());
-    }
-
-    public function testRefusedWhenTheProjectHasNotOptedIn(): void
-    {
-        $this->window('demo--fle-1');
-
-        $this->send('/api/v1/instances/demo--fle-1/terminal', ['text' => 'hello'], $this->token(['demo--*'], ['demo']));
-
-        self::assertResponseStatusCodeSame(409);
-        self::assertSame(0, $this->sendCalls());
-        self::assertSame([], $this->runner()->callsMatching(['tmux', '-L', 'fleet', 'display-message']));
     }
 
     public function testRefusedWhenTheInstanceIsNotRunning(): void
@@ -466,17 +436,6 @@ final class ApiTerminalWriteTest extends AdminTestCase
         $rows = $this->evidence();
         self::assertStringNotContainsString('ghp_abcdefghijklmnopqrstuvwxyz0123456789AB', $rows[0]->text());
         self::assertSame(hash('sha256', $text), $rows[0]->sha256());
-    }
-
-    public function testEnterIsNotSentWhenTheAgentLeavesAfterTheText(): void
-    {
-        $this->window('acme--fle-1', ['claude', 'claude', 'bash']);
-
-        $this->send('/api/v1/instances/acme--fle-1/terminal', ['text' => 'hello', 'enter' => true]);
-
-        self::assertResponseStatusCodeSame(409);
-        self::assertSame(1, $this->sendCalls(), 'the text was typed, Enter was not');
-        self::assertSame(ApiCall::FAILED, $this->evidence()[0]->outcome());
     }
 
     /**
