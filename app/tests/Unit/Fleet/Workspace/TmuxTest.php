@@ -7,8 +7,8 @@ namespace App\Tests\Unit\Fleet\Workspace;
 use App\Fleet\FleetPaths;
 use App\Fleet\Shell\CommandResult;
 use App\Fleet\Shell\RecordingCommandRunner;
-use App\Fleet\Workspace\AgentPane;
 use App\Fleet\Workspace\Pane;
+use App\Fleet\Workspace\TerminalPane;
 use App\Fleet\Workspace\Tmux;
 use App\Fleet\Workspace\WorkspaceException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -385,7 +385,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tclaude\t0\t99\n"));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertNotNull($pane);
         self::assertTrue($pane->isAgent());
@@ -397,7 +397,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertNotNull($pane);
         self::assertTrue($pane->isAgent());
@@ -412,7 +412,7 @@ final class TmuxTest extends TestCase
             ."   1953     0  1953  1953 pts/0    bash         bash -c set -eu && ( claude --allow-dangerously-skip-permissions)\n"
             ."   1959  1953  1953  1953 pts/0    claude       claude --allow-dangerously-skip-permissions\n"));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertNotNull($pane);
         self::assertTrue($pane->isAgent());
@@ -425,7 +425,7 @@ final class TmuxTest extends TestCase
         $ps = "   1953     0  1953  1953 pts/0    bash         bash -c set -eu && ( claude --model sonnet \"/jira work OWA-123\" --allow-dangerously-skip-permissions )\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertNotNull($pane);
         self::assertFalse($pane->isAgent());
@@ -441,7 +441,7 @@ final class TmuxTest extends TestCase
             ."   2200  1959  1953  1953 pts/0    bash         /bin/bash -c -l composer run gates\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertTrue($pane?->isAgent());
         self::assertSame('ddev>claude', $pane->command);
@@ -454,7 +454,7 @@ final class TmuxTest extends TestCase
         $ps = self::PS_CLAUDE."   2300  1953  1953  1953 pts/0    bash         bash\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testShellUnderAnAgentOutsideTheForegroundGroupDoesNotCount(): void
@@ -468,7 +468,7 @@ final class TmuxTest extends TestCase
             ."   2400  1970  1953  1953 pts/0    bash         bash -c sleep 30\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testBusyAgentWithAnOrphanedChildInItsGroupIsAccepted(): void
@@ -480,7 +480,7 @@ final class TmuxTest extends TestCase
             ."   3001  3000  1953  1953 pts/0    git          git status\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertTrue($pane?->isAgent());
         self::assertNull($pane->detail);
@@ -491,7 +491,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE."   3100     1  1953  1953 pts/0    bash         bash\n"));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertFalse($pane?->isAgent());
         self::assertStringContainsString('pane_current_command=ddev', (string) $pane->detail);
@@ -504,7 +504,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE."   2500  1959  1953  1953 pts/0    bash         bash -i\n"));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testParentCycleInTheGroupFailsClosed(): void
@@ -516,7 +516,7 @@ final class TmuxTest extends TestCase
             ."   2602  2601  1953  1953 pts/0    sleep        sleep 3\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, $ps));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testTwoMatchingContainerSessionsAreRefused(): void
@@ -526,7 +526,7 @@ final class TmuxTest extends TestCase
             ."   2002  2001  2001  2001 pts/1    claude       claude --model sonnet /jira work OWA-123 --allow-dangerously-skip-permissions\n";
         $this->ddevPane(self::DDEV_CMD, new CommandResult(0, self::PS_CLAUDE.$second));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     /**
@@ -547,7 +547,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane($cmdline, new CommandResult(0, self::PS_CLAUDE));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testDockerExecFailureFailsClosed(): void
@@ -555,7 +555,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane(self::DDEV_CMD, new CommandResult(1, '', 'no such container'));
 
-        self::assertFalse($this->tmux->agentPane(self::ID, Pane::Tty2)?->isAgent());
+        self::assertFalse($this->tmux->terminalPane(self::ID, Pane::Tty2)?->isAgent());
     }
 
     public function testServiceFlagSelectsTheContainer(): void
@@ -563,7 +563,7 @@ final class TmuxTest extends TestCase
         $this->paneWindow();
         $this->ddevPane("ddev\0exec\0-s\0db\0claude\0--model\0sonnet\0/jira work OWA-123\0--allow-dangerously-skip-permissions\0", new CommandResult(0, self::PS_CLAUDE));
 
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
 
         self::assertTrue($pane?->isAgent());
         self::assertSame('ddev-acme--dev-db', $this->runner->callsMatching(['docker'])[0]->argv[2]);
@@ -574,7 +574,7 @@ final class TmuxTest extends TestCase
         // FLE-425: any started pane takes input, an agent or a plain shell.
         $this->paneWindow();
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty1);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty1);
         self::assertNotNull($pane);
         self::assertFalse($pane->isAgent());
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tbash\t0\t99\n"));
@@ -582,17 +582,17 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "\$ \n"));
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "\$ \n"));
 
-        $this->tmux->sendToAgent(self::ID, $pane, 'drush status', true);
+        $this->tmux->typeInto(self::ID, $pane, 'drush status', true);
 
         self::assertCount(2, $this->tmuxCalls('send-keys'));
         self::assertSame('drush status', $this->tmuxCalls('send-keys')[0][8]);
     }
 
-    private function claudePane(): AgentPane
+    private function claudePane(): TerminalPane
     {
         $this->paneWindow();
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tclaude\t0\t99\n"));
-        $pane = $this->tmux->agentPane(self::ID, Pane::Tty2);
+        $pane = $this->tmux->terminalPane(self::ID, Pane::Tty2);
         self::assertNotNull($pane);
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tclaude\t0\t99\n"));
         $this->runner->expect(['tmux', '-L', 'fleet', 'display-message'], new CommandResult(0, self::ID."\tclaude\t0\t99\n"));
@@ -608,7 +608,7 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n")); // the usage-limit re-check before Enter
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "working\n❯ \n"));
 
-        self::assertSame(Tmux::SEND_SUBMITTED, $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true));
+        self::assertSame(Tmux::SEND_SUBMITTED, $this->tmux->typeInto(self::ID, $pane, 'Continue now', true));
         self::assertCount(2, $this->tmuxCalls('send-keys'));
         self::assertContains('-l', $this->tmuxCalls('send-keys')[0]);
         self::assertSame('Enter', $this->tmuxCalls('send-keys')[1][6]);
@@ -622,7 +622,7 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n")); // the usage-limit re-check before Enter
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n"));
 
-        self::assertSame(Tmux::SEND_RETRIED, $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true));
+        self::assertSame(Tmux::SEND_RETRIED, $this->tmux->typeInto(self::ID, $pane, 'Continue now', true));
         self::assertCount(3, $this->tmuxCalls('send-keys'));
     }
 
@@ -634,7 +634,7 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n")); // the usage-limit re-check before Enter
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ Continue now\n"));
 
-        self::assertSame(Tmux::SEND_UNCONFIRMED, $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true));
+        self::assertSame(Tmux::SEND_UNCONFIRMED, $this->tmux->typeInto(self::ID, $pane, 'Continue now', true));
         self::assertCount(3, $this->tmuxCalls('send-keys'));
     }
 
@@ -644,7 +644,7 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \n")); // the usage-limit re-check before Enter
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "❯ \e[2mContinue now\e[0m\n"));
 
-        self::assertSame(Tmux::SEND_SUBMITTED, $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true));
+        self::assertSame(Tmux::SEND_SUBMITTED, $this->tmux->typeInto(self::ID, $pane, 'Continue now', true));
         self::assertCount(2, $this->tmuxCalls('send-keys'));
     }
 
@@ -679,7 +679,7 @@ final class TmuxTest extends TestCase
         $this->runner->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Wait here, then continue automatically\n"));
 
         try {
-            $this->tmux->sendToAgent(self::ID, $pane, 'Continue now', true);
+            $this->tmux->typeInto(self::ID, $pane, 'Continue now', true);
             self::fail('Enter must not be sent into the dialog.');
         } catch (WorkspaceException $e) {
             self::assertStringContainsString('usage-limit', $e->getMessage());

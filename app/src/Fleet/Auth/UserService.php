@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Fleet\Auth;
 
+use App\Api\Token\MemberTokenRevoker;
 use App\Domain\User\User;
 use App\Domain\User\UserRepository;
 
@@ -21,6 +22,7 @@ final readonly class UserService
         private UserRepository $users,
         private PasswordPolicy $policy,
         private AdminGroup $admins,
+        private ?MemberTokenRevoker $tokens = null,
     ) {
     }
 
@@ -124,6 +126,10 @@ final readonly class UserService
         $user = $this->users->findByUsername($username) ?? throw UnknownUser::named($username);
         $user->setEnabled($enabled);
         $this->users->save($user);
+        if (!$enabled) {
+            // FLE-431: a disabled account keeps no API tokens it minted.
+            $this->tokens?->revokeAllOwnedBy($username);
+        }
 
         return $user;
     }
@@ -175,7 +181,10 @@ final readonly class UserService
      */
     public function delete(string $username): void
     {
-        $this->users->remove($this->users->findByUsername($username) ?? throw UnknownUser::named($username));
+        $user = $this->users->findByUsername($username) ?? throw UnknownUser::named($username);
+        // Before the removal: revoking flushes, and the user must still be whole then.
+        $this->tokens?->revokeAllOwnedBy($username);
+        $this->users->remove($user);
     }
 
     /**

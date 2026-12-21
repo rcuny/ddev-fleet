@@ -206,6 +206,18 @@ final class ApiTerminalWriteTest extends AdminTestCase
         self::assertCount(0, $this->evidence());
     }
 
+    public function testAShellShowingDialogLikeTextIsNotUsageLimited(): void
+    {
+        // FLE-431: only an agent pane can be at a usage limit; a shell that prints the same words is typed into.
+        $this->window('acme--fle-1', ['bash', 'bash']);
+        $this->runner()->expect(['tmux', '-L', 'fleet', 'capture-pane'], new CommandResult(0, "5-hour limit reached ∙ resets 3pm (Europe/Paris)\nWhat do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Wait here, then continue automatically\n"));
+
+        $this->send('/api/v1/instances/acme--fle-1/terminal', ['pane' => 'tty2', 'text' => 'ls']);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(1, $this->sendCalls());
+    }
+
     public function testEnterIsOnlySentWhenAsked(): void
     {
         $this->window('acme--fle-1');
