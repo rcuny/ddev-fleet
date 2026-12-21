@@ -66,6 +66,10 @@ when@test:
             class: Symfony\Component\RateLimiter\Storage\InMemoryStorage
     framework:
         rate_limiter:
+            # FLE-409: in memory, so no PHPUnit lane shares a cache pool directory with another one (Symfony 8.2 clears the
+            # rate-limiter pool at each kernel test shutdown; a clear from another lane reset the count mid-test).
+            setup_token:
+                storage_service: fleet.test.reveal_storage
             upgrade_check:
                 storage_service: fleet.test.reveal_storage
             reauth:
