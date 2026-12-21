@@ -73,6 +73,12 @@ sudo fleet token:revoke <id>
 
 **API tokens** (`/admin/api-tokens`, admins only) lists the tokens (prefix hint, scopes, projects, state, expiry, last use time and address; never the secret), the "Needs attention" panel with the expiring and unused tokens, and the create, rotate and revoke forms. The rotate form sets the grace period and, optionally, the successor's lifetime in days. Every change asks for your password again (re-auth) and is audited. The new secret appears once, in the page that the change returns, with a copy button.
 
+### Token profiles and member minting
+
+An administrator defines **token profiles** on `/admin/api-token-profiles` (re-auth, audited): one project, a set of scopes, optional instance patterns and a lifetime (30 days by default, 1 to 90). `terminal:write` and `lifecycle:destroy` are never part of a profile, and the profile is checked by the same policy as any token.
+
+A project member opens **My API tokens** (`/account/tokens`), picks a profile of one of their projects, confirms their password and receives the token once. A member holds at most 5 active tokens per profile and can revoke the tokens they minted, and only those. The token records its owner and profile; the audit log shows the member as the actor of `api_token.create` and `api_token.revoke`, with the profile in the subject. Defining and removing a profile is audited as `api_token.profile.create` and `api_token.profile.delete`. Removing a profile does not revoke tokens already minted from it. Anything beyond a profile (deploy and destroy outside it, terminal input) stays with administrators.
+
 ## Limits
 
 | Limit | Value |

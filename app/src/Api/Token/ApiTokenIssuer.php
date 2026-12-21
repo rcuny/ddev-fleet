@@ -47,6 +47,9 @@ final readonly class ApiTokenIssuer
         \DateTimeImmutable $expiresAt,
         string $createdBy,
         ?int $rotatedFrom = null,
+        ?string $owner = null,
+        ?int $profileId = null,
+        string $auditNote = '',
     ): IssuedToken {
         if (1 !== preg_match(self::NAME_PATTERN, $name)) {
             throw new InvalidApiTokenRequest('The name is 1 to 32 characters: lower-case letters, digits, ".", "_" and "-".');
@@ -88,9 +91,11 @@ final readonly class ApiTokenIssuer
             $now,
             $expiresAt,
             $rotatedFrom,
+            null === $owner ? null : mb_strcut($owner, 0, 64),
+            $profileId,
         );
         $this->tokens->save($token);
-        $this->audit->record($createdBy, null === $rotatedFrom ? AuditLog::API_TOKEN_CREATE : AuditLog::API_TOKEN_ROTATE, 'token:'.$token->id().':'.$name);
+        $this->audit->record($createdBy, null === $rotatedFrom ? AuditLog::API_TOKEN_CREATE : AuditLog::API_TOKEN_ROTATE, 'token:'.$token->id().':'.$name.('' === $auditNote ? '' : ' '.$auditNote));
 
         return new IssuedToken($token, $secret);
     }
@@ -121,6 +126,8 @@ final readonly class ApiTokenIssuer
             $expiresAt ?? $now->modify('+'.ApiTokenPolicy::defaultLifetimeDays($scopes).' days'),
             $actor,
             $old->id(),
+            $old->owner(),
+            $old->profileId(),
         );
 
         $grace = max(0, min(self::MAX_GRACE_SECONDS, $graceSeconds));
