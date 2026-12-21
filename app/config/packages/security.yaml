@@ -8,6 +8,11 @@ security:
         ROLE_ADMIN: [ROLE_MEMBER]
 
     firewalls:
+        api_enrol:
+            # FLE-423: the one public API endpoint, the enrolment-code exchange. The code is the credential; the
+            # controller rate-limits per address and answers every failure alike. Exact path, POST only in the route.
+            pattern: ^/api/v1/auth/enrol$
+            security: false
         api:
             # The token API (FLE-273). Its own firewall, first match wins: it has NO RemoteUserAuthenticator and no
             # stand-in, so a forged Remote-User header (or a session, or an Authelia identity) is never an identity

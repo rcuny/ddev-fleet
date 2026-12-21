@@ -44,6 +44,22 @@ paths:
         "429": {$ref: "#/components/responses/RateLimited"}
         "200": {description: The token, content: {application/json: {schema: {$ref: "#/components/schemas/TokenSelf"}}}}
         default: {$ref: "#/components/responses/Problem"}
+  /api/v1/auth/enrol:
+    post:
+      operationId: enrolWithCode
+      summary: Exchange a one-time enrolment code for a token (public; no bearer token). The code is minted by a project member on "My API tokens", single use, valid 10 minutes.
+      tags: [host]
+      x-scope: any
+      x-public: true
+      security: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [code], properties: {code: {type: string, description: "XXXX-XXXX-XXXX, case and dashes ignored"}}}}}
+      responses:
+        "400": {description: "invalid_code: the code is unknown, expired or already used (the same answer for every reason)", content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "201": {description: "The token, shown once: id, name, scopes, projects, expires_at and the secret as `token`", content: {application/json: {schema: {type: object}}}}
+        default: {$ref: "#/components/responses/Problem"}
   /api/v1/host:
     get:
       operationId: getHost

@@ -217,3 +217,29 @@ def test_terminal_prints_text(capsys):
     assert capsys.readouterr().out == "hello\n"
     assert "pane=tty2" in f.requests[0].full_url and "lines=5" in f.requests[0].full_url
 
+
+
+def test_login_with_code_writes_only_the_env_file(tmp_path, capsys):
+    env = tmp_path / ".env.fleet"
+    env.write_text("OTHER=keep\nFLEET_API_TOKEN=old\n")
+    secret = "flt_svc_NEWSECRET999"
+    f = Fake(Resp({"token": secret, "id": 7, "name": "agent", "scopes": ["read"], "projects": ["demo"], "expires_at": "2027-01-20T00:00:00+00:00"}, 201))
+    rc = fa.main(["login", "fleet.example.com", "--code", "ABCD-EFGH-JKLM", "--env-file", str(env)], opener=f)
+    out = capsys.readouterr()
+    assert rc == 0
+    assert secret not in out.out + out.err
+    assert f.requests[0].full_url == "https://fleet.example.com/api/v1/auth/enrol"
+    assert "Authorization" not in {k.title() for k in f.requests[0].headers}
+    assert json.loads(f.requests[0].data) == {"code": "ABCD-EFGH-JKLM"}
+    lines = env.read_text().splitlines()
+    assert lines == ["OTHER=keep", f"FLEET_API_TOKEN={secret}", "FLEET_API_URL=https://fleet.example.com"]
+    assert oct(env.stat().st_mode & 0o777) == "0o600"
+
+
+def test_login_refused_code_and_plain_http_write_nothing(tmp_path, capsys):
+    env = tmp_path / ".env.fleet"
+    f = Fake(http_error(400, {"code": "invalid_code", "detail": "no"}))
+    assert fa.main(["login", "https://fleet.example.com", "--code", "AAAA-AAAA-AAAA", "--env-file", str(env)], opener=f) == 1
+    assert not env.exists()
+    assert fa.main(["login", "http://fleet.example.com", "--code", "x", "--env-file", str(env)], opener=Fake()) == 2
+    assert not env.exists()
