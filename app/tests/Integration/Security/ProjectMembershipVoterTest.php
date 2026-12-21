@@ -43,7 +43,7 @@ final class ProjectMembershipVoterTest extends KernelTestCase
         $users = new UserRepository($em);
         $this->projects = new ProjectRepository($em);
         $service = new ProjectService($this->projects, new NamedPortRepository($em), new FakeInstanceGuard());
-        $accounts = new UserService($users, new PasswordPolicy(), new AdminGroup('fleet-admins'));
+        $accounts = new UserService($users, new PasswordPolicy(), new AdminGroup('fleet-admins'), \App\Tests\Support\TestMemberTokenRevoker::make($this->entityManager(), new \Symfony\Component\Clock\NativeClock()));
         $accounts->upsertAdmin('alice', 'Alice', 'alice@example.com', 'correct horse battery staple');
         $accounts->upsertAdmin('bob', 'Bob', 'bob@example.com', 'correct horse battery staple');
         foreach (['blog', 'demo'] as $name) {

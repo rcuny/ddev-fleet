@@ -26,7 +26,7 @@ final readonly class ProjectAccessService
         private UserRepository $users,
         private ProjectRepository $projects,
         private ProjectAccessRepository $access,
-        private ?MemberTokenRevoker $tokens = null,
+        private MemberTokenRevoker $tokens,
     ) {
     }
 
@@ -68,7 +68,7 @@ final readonly class ProjectAccessService
             $this->access->remove($row);
             $this->access->flush();
             // FLE-431: tokens the member minted for this project die with their access.
-            $this->tokens?->revokeForProjectAccess($username, $projectName);
+            $this->tokens->revokeForProjectAccess($username, $projectName);
         });
 
         return true;
@@ -111,7 +111,7 @@ final readonly class ProjectAccessService
             }
             $this->access->flush();
             foreach ($removed as $name) {
-                $this->tokens?->revokeForProjectAccess($username, $name);
+                $this->tokens->revokeForProjectAccess($username, $name);
             }
         });
 

@@ -22,7 +22,7 @@ final readonly class UserService
         private UserRepository $users,
         private PasswordPolicy $policy,
         private AdminGroup $admins,
-        private ?MemberTokenRevoker $tokens = null,
+        private MemberTokenRevoker $tokens,
     ) {
     }
 
@@ -131,7 +131,7 @@ final readonly class UserService
             $this->users->save($user);
             if (!$enabled) {
                 // FLE-431: a disabled account keeps no API tokens it minted.
-                $this->tokens?->revokeAllOwnedBy($username);
+                $this->tokens->revokeAllOwnedBy($username);
             }
         });
 
@@ -188,7 +188,7 @@ final readonly class UserService
         $user = $this->users->findByUsername($username) ?? throw UnknownUser::named($username);
         // One transaction (FLE-434). Revoke before the removal: revoking flushes, and the user must still be whole then.
         $this->users->write(function () use ($user, $username): void {
-            $this->tokens?->revokeAllOwnedBy($username);
+            $this->tokens->revokeAllOwnedBy($username);
             $this->users->remove($user);
         });
     }

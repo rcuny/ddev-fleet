@@ -29,6 +29,8 @@ final class AccountTokenController extends AbstractController
 {
     private const string BACK = '/account/tokens';
     private const string DRAFT = 'account_token_draft';
+    /** A prefill draft older than this is ignored (FLE-434). */
+    private const int DRAFT_TTL = 600;
 
     public function __construct(
         private readonly ApiTokenProfileRepository $profiles,
@@ -52,8 +54,9 @@ final class AccountTokenController extends AbstractController
         $session = $request->hasSession() ? $request->getSession() : null;
         $draft = $session?->get(self::DRAFT);
         $session?->remove(self::DRAFT);
+        $fresh = \is_array($draft) && \is_int($draft['at'] ?? null) && $this->clock->now()->getTimestamp() - $draft['at'] <= self::DRAFT_TTL;
 
-        return $this->page(draft: \is_array($draft) ? $draft : []);
+        return $this->page(draft: $fresh ? $draft : []);
     }
 
     #[Route('/account/tokens/mint', name: 'account_token_mint', methods: ['POST'])]
@@ -174,8 +177,11 @@ final class AccountTokenController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
         if (!$this->reauth->requireRecentAuth()) {
-            if ($request->hasSession()) {
+            // Only the mint form is replayed: the one-time-code route (account_token_code) and revoke keep no draft on purpose,
+            // their forms hold nothing worth restoring. The draft only prefills the GET form; the real submit checks CSRF again.
+            if ('account-token-mint' === $action && $request->hasSession()) {
                 $request->getSession()->set(self::DRAFT, [
+                    'at' => $this->clock->now()->getTimestamp(),
                     'profile' => mb_strcut($request->request->getString('profile'), 0, 9),
                     'label' => mb_strcut($request->request->getString('label'), 0, 32),
                 ]);
