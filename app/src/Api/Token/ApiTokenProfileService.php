@@ -37,7 +37,7 @@ final readonly class ApiTokenProfileService
         private ApiTokenIssuer $issuer,
         private AuditLog $audit,
         private ClockInterface $clock,
-        private ?MemberTokenRevoker $revoker = null,
+        private MemberTokenRevoker $revoker,
     ) {
     }
 
@@ -102,7 +102,7 @@ final readonly class ApiTokenProfileService
         $id = $profile->id();
         $this->profiles->remove($profile);
         if (null !== $id) {
-            $this->revoker?->revokeForProfile($id);
+            $this->revoker->revokeForProfile($id);
         }
         $this->audit->record($actor, AuditLog::API_TOKEN_PROFILE_DELETE, $subject);
     }
@@ -114,6 +114,13 @@ final readonly class ApiTokenProfileService
      * @throws InvalidApiTokenRequest
      */
     public function mint(ApiTokenProfile $profile, string $owner, string $label, string $via = ''): IssuedToken
+    {
+        // One transaction (BEGIN IMMEDIATE): the count and the insert cannot interleave with a parallel mint (FLE-434).
+        return $this->tokens->transactional(fn (): IssuedToken => $this->mintLocked($profile, $owner, $label, $via));
+    }
+
+    /** @throws InvalidApiTokenRequest */
+    private function mintLocked(ApiTokenProfile $profile, string $owner, string $label, string $via): IssuedToken
     {
         $now = $this->clock->now();
         $active = 0;

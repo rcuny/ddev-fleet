@@ -28,6 +28,7 @@ use Symfony\Component\Routing\Attribute\Route;
 final class AccountTokenController extends AbstractController
 {
     private const string BACK = '/account/tokens';
+    private const string DRAFT = 'account_token_draft';
 
     public function __construct(
         private readonly ApiTokenProfileRepository $profiles,
@@ -44,11 +45,15 @@ final class AccountTokenController extends AbstractController
     }
 
     #[Route('/account/tokens', name: 'account_tokens', methods: ['GET'])]
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $this->denyAccessUnlessGranted('ROLE_MEMBER');
+        // FLE-434: the form the password re-auth interrupted comes back filled in (profile and label, never a secret).
+        $session = $request->hasSession() ? $request->getSession() : null;
+        $draft = $session?->get(self::DRAFT);
+        $session?->remove(self::DRAFT);
 
-        return $this->page();
+        return $this->page(draft: \is_array($draft) ? $draft : []);
     }
 
     #[Route('/account/tokens/mint', name: 'account_token_mint', methods: ['POST'])]
@@ -122,7 +127,8 @@ final class AccountTokenController extends AbstractController
         return $this->redirect(self::BACK, Response::HTTP_SEE_OTHER);
     }
 
-    private function page(?\App\Api\Token\IssuedToken $issued = null, ?string $code = null, string $codeProfile = ''): Response
+    /** @param array<mixed> $draft */
+    private function page(?\App\Api\Token\IssuedToken $issued = null, ?string $code = null, string $codeProfile = '', array $draft = []): Response
     {
         $actor = $this->actor->name();
         $now = $this->clock->now();
@@ -142,6 +148,8 @@ final class AccountTokenController extends AbstractController
             'issued' => $issued,
             'code' => $code,
             'code_profile' => $codeProfile,
+            'draft_profile' => \is_string($draft['profile'] ?? null) ? $draft['profile'] : '',
+            'draft_label' => \is_string($draft['label'] ?? null) ? $draft['label'] : '',
             'code_minutes' => EnrolmentCodeService::TTL_SECONDS / 60,
         ]);
         $response->headers->set('Cache-Control', 'no-store, private');
@@ -166,6 +174,13 @@ final class AccountTokenController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
         if (!$this->reauth->requireRecentAuth()) {
+            if ($request->hasSession()) {
+                $request->getSession()->set(self::DRAFT, [
+                    'profile' => mb_strcut($request->request->getString('profile'), 0, 9),
+                    'label' => mb_strcut($request->request->getString('label'), 0, 32),
+                ]);
+            }
+
             return $this->reauth->challenge($action, $subject, self::BACK, 'account_reauth');
         }
 

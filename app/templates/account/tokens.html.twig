@@ -55,10 +55,10 @@
                         {{ include('setup/_csrf.html.twig') }}
                         <twig:Label for="account-token-profile">Profile</twig:Label>
                         <select id="account-token-profile" name="profile" required class="h-11 rounded-md border border-hairline bg-transparent px-3 text-sm md:h-8">
-                            {% for p in profiles %}<option value="{{ p.id }}">{{ p.project }} / {{ p.name }}: {{ p.scopes|join(', ') }}, {{ p.lifetimeDays }} days</option>{% endfor %}
+                            {% for p in profiles %}<option value="{{ p.id }}"{{ (p.id ~ '') == draft_profile|default('') ? ' selected' : '' }}>{{ p.project }} / {{ p.name }}: {{ p.scopes|join(', ') }}, {{ p.lifetimeDays }} days</option>{% endfor %}
                         </select>
                         <twig:Label for="account-token-label">Name (optional)</twig:Label>
-                        <twig:Input id="account-token-label" name="label" maxlength="32" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-11 md:h-8" />
+                        <twig:Input id="account-token-label" name="label" value="{{ draft_label|default('') }}" maxlength="32" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" autocapitalize="off" spellcheck="false" class="h-11 md:h-8" />
                         <div class="flex flex-wrap gap-2">
                             <twig:Button type="submit" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-mint-submit">Mint token</twig:Button>
                             <twig:Button type="submit" variant="outline" formaction="{{ path('account_token_code') }}" class="h-11 w-full md:h-8 md:w-auto" data-testid="account-token-code-submit">Connect a client (one-time code)</twig:Button>

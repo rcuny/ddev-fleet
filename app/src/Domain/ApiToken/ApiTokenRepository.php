@@ -52,6 +52,21 @@ final readonly class ApiTokenRepository
         return null !== $this->em->getRepository(ApiToken::class)->findOneBy(['rotatedFrom' => $id]);
     }
 
+    /**
+     * Runs $work in one transaction (BEGIN IMMEDIATE on SQLite, see SqliteImmediateTransactionMiddleware): it joins an
+     * open one. A read-then-write such as the per-profile cap cannot interleave with another writer.
+     *
+     * @template T
+     *
+     * @param callable(): T $work
+     *
+     * @return T
+     */
+    public function transactional(callable $work): mixed
+    {
+        return $this->em->wrapInTransaction($work);
+    }
+
     public function save(ApiToken $token): void
     {
         $this->em->persist($token);

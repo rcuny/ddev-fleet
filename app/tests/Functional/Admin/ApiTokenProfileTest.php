@@ -150,6 +150,36 @@ final class ApiTokenProfileTest extends AdminTestCase
         self::assertStringContainsString('/account/reauth', (string) $this->client->getResponse()->headers->get('Location'));
     }
 
+    public function testTheMintFormComesBackFilledAfterTheReauthDetour(): void
+    {
+        $this->defineProfile();
+        $this->as('member');
+        $this->open('/account/tokens');
+        $profileId = (string) $this->profiles()->all()[0]->id();
+
+        $this->post('/account/tokens/mint', ['profile' => $profileId, 'label' => 'ci-bot']);
+        self::assertStringContainsString('/account/reauth', (string) $this->client->getResponse()->headers->get('Location'));
+        $this->memberConfirms();
+        $this->open('/account/tokens');
+        self::assertStringContainsString('value="ci-bot"', $this->body());
+        self::assertStringContainsString('value="'.$profileId.'" selected', $this->body());
+
+        // Shown once: a later visit starts with an empty form.
+        $this->open('/account/tokens');
+        self::assertStringNotContainsString('value="ci-bot"', $this->body());
+    }
+
+    public function testTheRevokerIsWiredIntoEveryServiceThatMustCallIt(): void
+    {
+        // FLE-434: UserService and ProjectAccessService take the revoker as optional; a wiring slip would turn revocation into a silent no-op.
+        $this->em();
+        foreach ([UserService::class, \App\Fleet\Auth\ProjectAccessService::class, \App\Api\Token\ApiTokenProfileService::class] as $class) {
+            $service = $this->container()->get($class);
+            $property = new \ReflectionProperty($service, \App\Api\Token\ApiTokenProfileService::class === $class ? 'revoker' : 'tokens');
+            self::assertInstanceOf(\App\Api\Token\MemberTokenRevoker::class, $property->getValue($service), $class);
+        }
+    }
+
     public function testAMemberCannotUseAProfileOfAnotherProject(): void
     {
         $this->confirmPassword();
