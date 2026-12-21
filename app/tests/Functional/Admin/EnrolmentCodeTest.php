@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Admin;
 
+use App\Domain\ApiToken\ApiEnrolmentCodeRepository;
 use App\Domain\ApiToken\ApiTokenProfileRepository;
 use App\Domain\ApiToken\ApiTokenRepository;
 use App\Fleet\Audit\AuditLog;
+use App\Fleet\Auth\ProjectAccessService;
 use App\Fleet\Auth\UserService;
 use App\Fleet\Projects\ProjectInput;
 use App\Fleet\Projects\ProjectService;
@@ -24,6 +26,9 @@ final class EnrolmentCodeTest extends AdminTestCase
         $users = $this->container()->get(UserService::class);
         self::assertInstanceOf(UserService::class, $users);
         $users->create('dev-member', 'Dev Member', 'member@example.com', self::REAUTH_PASSWORD);
+        $access = $this->container()->get(ProjectAccessService::class);
+        self::assertInstanceOf(ProjectAccessService::class, $access);
+        $access->grant('dev-member', 'demo');
         $this->confirmPassword();
         $this->post('/admin/api-token-profiles/create', ['name' => 'agent', 'project' => 'demo', 'description' => 'd', 'scopes' => ['read', 'lifecycle'], 'lifetime_days' => '30']);
     }
@@ -120,5 +125,58 @@ final class EnrolmentCodeTest extends AdminTestCase
         self::assertResponseRedirects('/account/tokens', 303);
         $count = $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM api_enrolment_code');
         self::assertSame(0, (int) $count);
+    }
+
+    public function testAMemberRemovedBeforeTheExchangeGetsNoToken(): void
+    {
+        $code = $this->mintCode();
+        $this->em();
+        $access = $this->container()->get(ProjectAccessService::class);
+        self::assertInstanceOf(ProjectAccessService::class, $access);
+        self::assertTrue($access->revoke('dev-member', 'demo'));
+
+        $doc = $this->exchange($code);
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame('invalid_code', $doc['code']);
+        self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'));
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM api_token'));
+        $audit = $this->container()->get(AuditLog::class);
+        self::assertInstanceOf(AuditLog::class, $audit);
+        $lines = implode("\n", array_map(static fn ($e): string => $e->action().' '.$e->subject(), $audit->latest()));
+        self::assertStringContainsString('no longer a member', $lines);
+        self::assertStringNotContainsString(str_replace('-', '', $code), $lines);
+    }
+
+    public function testASecondConsumeOfTheSameCodeFails(): void
+    {
+        $code = $this->mintCode();
+        $this->em();
+        $codes = $this->container()->get(ApiEnrolmentCodeRepository::class);
+        self::assertInstanceOf(ApiEnrolmentCodeRepository::class, $codes);
+        $hash = hash('sha256', str_replace('-', '', $code));
+        $now = new \DateTimeImmutable();
+        self::assertTrue($codes->consume($hash, $now));
+        self::assertFalse($codes->consume($hash, $now));
+        $this->exchange($code);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testAnIpv6ClientIsThrottledPerSlash64(): void
+    {
+        for ($i = 0; $i < 10; ++$i) {
+            $this->clientIp = \sprintf('2001:db8:1:2:%x::1', $i + 1);
+            $this->as('admin');
+            $this->exchange('AAAA-AAAA-AAAA');
+            self::assertResponseStatusCodeSame(400);
+        }
+        $this->clientIp = '2001:db8:1:2:ffff::9';
+        $this->as('admin');
+        $this->exchange('AAAA-AAAA-AAAA');
+        self::assertResponseStatusCodeSame(429);
+
+        $this->clientIp = '2001:db8:1:3::1';
+        $this->as('admin');
+        $this->exchange('AAAA-AAAA-AAAA');
+        self::assertResponseStatusCodeSame(400);
     }
 }

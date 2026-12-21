@@ -84,6 +84,10 @@ class ApiToken
     #[ORM\Column(type: Types::INTEGER, nullable: true)]
     private ?int $profileId = null;
 
+    /** When a person first approved this token's lineage (FLE-424). Self-renewals keep it; null means createdAt. */
+    #[ORM\Column(type: UtcDateTimeImmutableType::NAME, nullable: true)]
+    private ?\DateTimeImmutable $originAt = null;
+
     /**
      * @param list<string> $scopes
      * @param list<string> $projects
@@ -105,6 +109,7 @@ class ApiToken
         ?int $rotatedFrom = null,
         ?string $owner = null,
         ?int $profileId = null,
+        ?\DateTimeImmutable $originAt = null,
     ) {
         $this->name = $name;
         $this->description = $description;
@@ -120,6 +125,7 @@ class ApiToken
         $this->rotatedFrom = $rotatedFrom;
         $this->owner = $owner;
         $this->profileId = $profileId;
+        $this->originAt = $originAt;
     }
 
     public function id(): ?int
@@ -222,6 +228,12 @@ class ApiToken
     public function profileId(): ?int
     {
         return $this->profileId;
+    }
+
+    /** The first approval of this token's lineage: the start of the self-renewal limit. */
+    public function originAt(): \DateTimeImmutable
+    {
+        return $this->originAt ?? $this->createdAt;
     }
 
     public function isRevoked(): bool
