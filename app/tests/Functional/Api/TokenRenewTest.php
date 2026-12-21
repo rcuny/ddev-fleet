@@ -8,6 +8,8 @@ use App\Api\Token\ApiTokenIssuer;
 use App\Api\Token\InvalidApiTokenRequest;
 use App\Api\Token\IssuedToken;
 use App\Domain\ApiToken\ApiScope;
+use App\Domain\ApiToken\ApiTokenRepository;
+use App\Fleet\Audit\AuditLog;
 use App\Tests\Support\AdminTestCase;
 
 /**
@@ -72,7 +74,9 @@ final class TokenRenewTest extends AdminTestCase
         self::assertSame(['read', 'lifecycle'], $body['scopes']);
         self::assertSame(['blog'], $body['projects']);
         self::assertSame($old->token->id(), $body['rotated_from']);
-        self::assertGreaterThan(29 * 86400, $body['expires_in_seconds']);
+        // Never longer than the old token's own 5 days.
+        self::assertLessThanOrEqual(5 * 86400, $body['expires_in_seconds']);
+        self::assertGreaterThan(4 * 86400, $body['expires_in_seconds']);
         self::assertSame((string) $body['expires_in_seconds'], $this->client->getResponse()->headers->get('X-Fleet-Token-Expires-In'));
 
         $this->call('GET', '/api/v1/tokens/self', $old->secret);
@@ -88,9 +92,9 @@ final class TokenRenewTest extends AdminTestCase
         $first = $this->call('POST', self::RENEW, $old->secret);
 
         self::assertResponseStatusCodeSame(201);
-        // 10 days left of the 90: the successor is capped at the limit, not the 30-day default.
-        self::assertLessThanOrEqual(10 * 86400, $first['expires_in_seconds']);
-        self::assertGreaterThan(9 * 86400, $first['expires_in_seconds']);
+        // 10 days left of the 90: the successor is capped at the limit, not the old token's 5 days either way.
+        self::assertLessThanOrEqual(5 * 86400, $first['expires_in_seconds']);
+        self::assertGreaterThan(4 * 86400, $first['expires_in_seconds']);
         self::assertEqualsWithDelta(
             new \DateTimeImmutable('-80 days')->modify('+90 days')->getTimestamp(),
             new \DateTimeImmutable($first['renewal_limit_at'])->getTimestamp(),
@@ -135,5 +139,127 @@ final class TokenRenewTest extends AdminTestCase
         $this->call('GET', self::RENEW, $issued->secret);
 
         self::assertResponseStatusCodeSame(405);
+    }
+
+    public function testARenewalNeverLengthensAToken(): void
+    {
+        $issuer = self::getContainer()->get(ApiTokenIssuer::class);
+        self::assertInstanceOf(ApiTokenIssuer::class, $issuer);
+        $old = $issuer->issue('short', 'test', [ApiScope::Read], ['blog'], [], [], new \DateTimeImmutable('+1 day'), 'cli');
+
+        $body = $this->call('POST', self::RENEW, $old->secret);
+
+        self::assertResponseStatusCodeSame(201);
+        self::assertLessThanOrEqual(86400, $body['expires_in_seconds']);
+    }
+
+    public function testASecondRenewalOfTheSameTokenIsRefusedAndForksNothing(): void
+    {
+        $old = $this->issue();
+        $this->call('POST', self::RENEW, $old->secret);
+        self::assertResponseStatusCodeSame(201);
+
+        $this->call('POST', self::RENEW, $old->secret);
+
+        self::assertResponseStatusCodeSame(401);
+        $live = array_filter($this->tokens()->all(), static fn ($t): bool => !$t->isRevoked());
+        self::assertCount(1, $live);
+    }
+
+    public function testAStaleCopyLosesTheConditionalRevokeAndNoSuccessorIsMinted(): void
+    {
+        $issuer = self::getContainer()->get(ApiTokenIssuer::class);
+        self::assertInstanceOf(ApiTokenIssuer::class, $issuer);
+        $old = $this->issue();
+        // Another request revokes the row behind this process's back: the in-memory entity still looks active.
+        $this->em()->getConnection()->executeStatement('UPDATE api_token SET revoked_at = :now WHERE id = :id', ['now' => '2026-01-01 00:00:00', 'id' => $old->token->id()]);
+        self::assertFalse($old->token->isRevoked());
+
+        try {
+            $issuer->renew($old->token, 'token:x');
+            self::fail('The stale renewal must be refused.');
+        } catch (InvalidApiTokenRequest) {
+        }
+
+        self::assertCount(1, $this->tokens()->all());
+    }
+
+    public function testRenewingAnExpiredOrRevokedTokenIsRefusedAndAudited(): void
+    {
+        $issuer = self::getContainer()->get(ApiTokenIssuer::class);
+        self::assertInstanceOf(ApiTokenIssuer::class, $issuer);
+        $revoked = $this->issue();
+        $issuer->revoke($revoked->token, 'cli');
+        $expired = $issuer->issue('old', 'test', [ApiScope::Read], ['blog'], [], [], new \DateTimeImmutable('+1 day'), 'cli');
+        $this->em()->getConnection()->executeStatement('UPDATE api_token SET expires_at = :t WHERE id = :id', ['t' => '2020-01-01 00:00:00', 'id' => $expired->token->id()]);
+        $this->em()->clear();
+
+        foreach ([$revoked->token->id(), $expired->token->id()] as $id) {
+            $token = $this->tokens()->find((int) $id);
+            self::assertNotNull($token);
+            try {
+                $issuer->renew($token, 'token:'.$id);
+                self::fail('Refused expected.');
+            } catch (InvalidApiTokenRequest) {
+            }
+        }
+
+        $subjects = array_map(static fn ($e): string => $e->subject(), self::getContainer()->get(AuditLog::class)->latest(20, AuditLog::API_DENIED));
+        self::assertCount(1, array_filter($subjects, static fn (string $s): bool => str_contains($s, 'revoked')));
+        self::assertCount(1, array_filter($subjects, static fn (string $s): bool => str_contains($s, 'expired')));
+    }
+
+    public function testTheGraceRefusalAndTheDeniedAuditForTheLimitAndTerminalWrite(): void
+    {
+        $issuer = self::getContainer()->get(ApiTokenIssuer::class);
+        self::assertInstanceOf(ApiTokenIssuer::class, $issuer);
+        $old = $this->issue();
+        $issuer->rotate($old->token, 'cli', 600);
+
+        try {
+            $issuer->renew($old->token, 'token:y');
+            self::fail('A token already in its grace period cannot renew.');
+        } catch (InvalidApiTokenRequest) {
+        }
+        $limit = $this->issue(origin: new \DateTimeImmutable('-91 days'));
+        $this->call('POST', self::RENEW, $limit->secret);
+        $terminal = $this->issue([ApiScope::Read, ApiScope::TerminalWrite], [$this->clientIp]);
+        $this->call('POST', self::RENEW, $terminal->secret);
+
+        $subjects = implode("\n", array_map(static fn ($e): string => $e->subject(), self::getContainer()->get(AuditLog::class)->latest(20, AuditLog::API_DENIED)));
+        self::assertStringContainsString('already_renewed', $subjects);
+        self::assertStringContainsString('renewal_limit_reached', $subjects);
+        self::assertStringContainsString('terminal_write', $subjects);
+    }
+
+    public function testARenewalNeverWidensTheScopesOrProjects(): void
+    {
+        $old = $this->issue([ApiScope::Read]);
+
+        $body = $this->call('POST', self::RENEW, $old->secret);
+
+        self::assertSame(['read'], $body['scopes']);
+        self::assertSame(['blog'], $body['projects']);
+    }
+
+    public function testTheExpiryHeaderAlsoComesOnErrorResponses(): void
+    {
+        $limit = $this->issue(origin: new \DateTimeImmutable('-91 days'));
+
+        $this->call('POST', self::RENEW, $limit->secret);
+        self::assertResponseStatusCodeSame(409);
+        self::assertNotNull($this->client->getResponse()->headers->get('X-Fleet-Token-Expires-In'));
+
+        $this->call('GET', '/api/v1/no-such-endpoint', $limit->secret);
+        self::assertGreaterThanOrEqual(400, $this->client->getResponse()->getStatusCode());
+        self::assertNotNull($this->client->getResponse()->headers->get('X-Fleet-Token-Expires-In'));
+    }
+
+    private function tokens(): ApiTokenRepository
+    {
+        $repository = self::getContainer()->get(ApiTokenRepository::class);
+        self::assertInstanceOf(ApiTokenRepository::class, $repository);
+
+        return $repository;
     }
 }

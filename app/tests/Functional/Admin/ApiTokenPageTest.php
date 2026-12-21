@@ -121,6 +121,30 @@ final class ApiTokenPageTest extends AdminTestCase
         self::assertLessThanOrEqual(3 * 86400, $all[0]->expiresAt()->getTimestamp() - $all[0]->createdAt()->getTimestamp());
     }
 
+    public function testTheLockUsesTheConnectionAddressAndNeverAForwardingHeader(): void
+    {
+        $this->confirmPassword();
+        $this->client->setServerParameter('HTTP_X_FORWARDED_FOR', '198.51.100.99');
+        $this->client->setServerParameter('HTTP_X_REAL_IP', '198.51.100.98');
+
+        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write'], 'ip_allow' => '', 'instance_globs' => 'blog--*', 'expires_in' => '3'] + self::FORM);
+
+        $all = $this->tokens()->all();
+        self::assertCount(1, $all);
+        self::assertSame([$this->clientIp], $all[0]->ipAllow());
+        self::assertNotContains('127.0.0.1', $all[0]->ipAllow());
+    }
+
+    public function testAnAdministratorCannotMintTerminalWriteForMoreThanSevenDays(): void
+    {
+        $this->confirmPassword();
+
+        $this->post('/admin/api-tokens/create', ['scopes' => ['terminal:write'], 'ip_allow' => '10.0.0.1', 'instance_globs' => 'blog--*', 'expires_in' => '8'] + self::FORM);
+
+        self::assertSame([], $this->tokens()->all());
+        self::assertStringContainsString('cannot live longer than 7 days', $this->client->followRedirect()->text());
+    }
+
     public function testRevokeAndRotateNeedReauthAndWork(): void
     {
         $this->confirmPassword();
