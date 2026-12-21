@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Api\Enrol\EnrolmentCodeService;
 use App\Api\Token\ApiTokenIssuer;
 use App\Api\Token\ApiTokenProfileService;
 use App\Api\Token\InvalidApiTokenRequest;
@@ -33,6 +34,7 @@ final class AccountTokenController extends AbstractController
         private readonly ApiTokenRepository $tokens,
         private readonly ApiTokenProfileService $service,
         private readonly ApiTokenIssuer $issuer,
+        private readonly EnrolmentCodeService $enrol,
         private readonly ProjectRepository $projects,
         private readonly ProjectMembership $membership,
         private readonly ReauthGuard $reauth,
@@ -77,6 +79,32 @@ final class AccountTokenController extends AbstractController
         return $this->page($issued);
     }
 
+    #[Route('/account/tokens/code', name: 'account_token_code', methods: ['POST'])]
+    public function code(Request $request): Response
+    {
+        if (null !== $stop = $this->gate($request, 'account-token-code', 'new')) {
+            return $stop;
+        }
+        $profileId = $request->request->getString('profile');
+        $profile = 1 === preg_match('/^\d{1,9}$/D', $profileId) ? $this->profiles->find((int) $profileId) : null;
+        $user = $this->getUser();
+        if (null === $profile || !$user instanceof FleetUser || !$this->mayMint($user, $profile->project())) {
+            $this->addFlash('warning', 'No code: that profile is not available to you.');
+
+            return $this->redirect(self::BACK, Response::HTTP_SEE_OTHER);
+        }
+        try {
+            $code = $this->enrol->mint($profile, $this->actor->name());
+        } catch (InvalidApiTokenRequest $e) {
+            $this->addFlash('warning', 'No code: '.$e->getMessage());
+
+            return $this->redirect(self::BACK, Response::HTTP_SEE_OTHER);
+        }
+        $this->reauth->close();
+
+        return $this->page(null, $code, $profile->project().' / '.$profile->name());
+    }
+
     #[Route('/account/tokens/{id}/revoke', name: 'account_token_revoke', requirements: ['id' => '\d{1,9}'], methods: ['POST'])]
     public function revoke(Request $request, int $id): Response
     {
@@ -94,7 +122,7 @@ final class AccountTokenController extends AbstractController
         return $this->redirect(self::BACK, Response::HTTP_SEE_OTHER);
     }
 
-    private function page(?\App\Api\Token\IssuedToken $issued = null): Response
+    private function page(?\App\Api\Token\IssuedToken $issued = null, ?string $code = null, string $codeProfile = ''): Response
     {
         $actor = $this->actor->name();
         $now = $this->clock->now();
@@ -112,6 +140,9 @@ final class AccountTokenController extends AbstractController
             'tokens' => $this->tokens->ownedBy($actor),
             'now' => $now,
             'issued' => $issued,
+            'code' => $code,
+            'code_profile' => $codeProfile,
+            'code_minutes' => EnrolmentCodeService::TTL_SECONDS / 60,
         ]);
         $response->headers->set('Cache-Control', 'no-store, private');
 

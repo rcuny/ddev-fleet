@@ -39,6 +39,14 @@ final readonly class ApiTokenRepository
         return $this->em->getRepository(ApiToken::class)->findBy(['owner' => $owner], ['id' => 'DESC']);
     }
 
+    /**
+     * @return list<ApiToken> the tokens minted from a profile, newest first
+     */
+    public function ofProfile(int $profileId): array
+    {
+        return $this->em->getRepository(ApiToken::class)->findBy(['profileId' => $profileId], ['id' => 'DESC']);
+    }
+
     /** Whether a rotation already produced a successor of this token (so it is in, or past, its grace period). */
     public function hasSuccessor(int $id): bool
     {

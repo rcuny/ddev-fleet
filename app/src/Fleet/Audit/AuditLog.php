@@ -66,6 +66,10 @@ final readonly class AuditLog
     /** FLE-422: an administrator defined or removed a token profile; the subject names the project, profile and scopes. */
     public const string API_TOKEN_PROFILE_CREATE = 'api_token.profile.create';
     public const string API_TOKEN_PROFILE_DELETE = 'api_token.profile.delete';
+    /** FLE-423: a member minted an enrolment code; a client exchanged one for a token; an exchange was refused. */
+    public const string API_ENROL_MINT = 'api_token.enrol.mint';
+    public const string API_ENROL_EXCHANGE = 'api_token.enrol.exchange';
+    public const string API_ENROL_DENIED = 'api_token.enrol.denied';
     /** A refused API call: bad, expired or revoked token, scope or project refusal, IP refusal, rate limit. */
     public const string API_DENIED = 'api.denied';
     /** A write the API accepted (deploy, redeploy, start, stop, destroy, retry); the subject names the target and the job. */

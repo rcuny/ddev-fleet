@@ -107,14 +107,15 @@ final readonly class TerminalWriteController
         }
 
         try {
-            $target = $this->tmux->agentPane($id, $pane);
+            $target = $this->tmux->terminalPane($id, $pane);
         } catch (WorkspaceException) {
             throw new ApiProblem(503, 'terminal_unavailable', 'The terminal could not be reached.');
         }
         if (null === $target) {
             throw ApiProblem::notFound('That instance has no such terminal pane.');
         }
-        $limited = $this->tmux->usageLimitOfAgent($target);
+        // The dialog is the agent's: a shell that merely shows similar text is not at a usage limit.
+        $limited = $target->isAgent() ? $this->tmux->usageLimitOfPane($target) : null;
         if (null !== $limited) {
             $this->deny($token->tokenId(), $token->getUserIdentifier(), 'usage_limited', $id.' '.$paneName, $ip);
 
@@ -137,13 +138,13 @@ final readonly class TerminalWriteController
         }
 
         try {
-            $submit = $this->tmux->sendToAgent($id, $target, $text, $enter);
+            $submit = $this->tmux->typeInto($id, $target, $text, $enter);
         } catch (WorkspaceException) {
             $this->finish($call, ApiCall::FAILED);
             // Keys may already have been typed before the send gave up: the owner is told all the same.
             $this->notifier->written($call);
 
-            throw ApiProblem::conflict('pane_changed', 'The pane stopped running the agent before the call completed; Enter was not sent.');
+            throw ApiProblem::conflict('pane_changed', 'The pane went away or changed before the call completed; Enter was not sent.');
         }
         $this->finish($call, ApiCall::SENT);
         $this->notifier->written($call);

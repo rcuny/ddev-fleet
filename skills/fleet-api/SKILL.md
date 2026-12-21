@@ -34,6 +34,7 @@ Run `python3 skills/fleet-api/bin/fleet_api.py <command>` (the path is where thi
 
 | Command | What it does | Scope |
 |---|---|---|
+| `login <host> --code XXXX-XXXX-XXXX` | Exchange a one-time enrolment code (from "My API tokens" > Connect a client) for a token, written to `.env.fleet` only (0600); prints id, name, scopes, projects, expiry, never the secret | none (public, one use) |
 | `token-check` | Scopes, projects, expiry of this token | any |
 | `instances [--project P --branch B --state S --label L]` | All instances (every page) | `read` |
 | `instance <id>` | One instance and its last five jobs; `created_at` | `read` |
