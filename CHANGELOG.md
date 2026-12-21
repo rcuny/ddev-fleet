@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-21
+
+### Added
+- **FLE-408: Renovate autopilot.** The nightly Renovate run now refreshes a stale `composer.lock`, merges every green eligible PR one after the other (re-resolving lock conflicts against `develop`), refuses a `php` constraint above the lowest host version, sets the watcher ticket to Done, deletes merged and declined `renovate/*` branches and posts one report line on FLE-10. `--dry-run` prints without changing anything. See `docs/contributing/03-ci.md`.
+- **FLE-422: token profiles and member minting.** An administrator defines per-project token profiles (scopes, instance patterns, lifetime, 30 days by default) on `/admin/api-token-profiles`, behind the password re-auth. A project member mints a token from a profile on `/account/tokens` after confirming their password, and revokes the tokens they minted there. `terminal:write` and `lifecycle:destroy` are never part of a profile, and the project is the profile's. The audit log records the member as the actor of `api_token.create` and `api_token.revoke`, with the profile in the subject; `api_token.profile.create` and `.delete` record the administrator's changes. Tokens carry an owner and a profile; the API tokens page shows who minted a token.
+
+- **FLE-423: one-time enrolment code for client login**: a project member mints a code for a token profile on "My API tokens" (password again, single use, 10 minutes); `fleet_api.py login <host> --code XXXX-XXXX-XXXX` exchanges it over `POST /api/v1/auth/enrol` and writes the token to `.env.fleet` only. The endpoint is rate-limited per address, answers every failure alike and is audited.
+- **FLE-424: token self-renewal, expiry header, administrator-only terminal tokens.** `POST /api/v1/tokens/self/renew`: a valid token swaps itself for a fresh one with the same name, scopes and restrictions and the old one is revoked at once; allowed until 90 days after the first approval, then `409 renewal_limit_reached` and a person must approve again (`terminal:write` tokens never renew). Every API response made with a valid token carries `X-Fleet-Token-Expires-In` (seconds left). A token owned by a member can never hold `terminal:write`; on the API tokens page a `terminal:write` token with no address is locked to the approving administrator's address.
+
+### Changed
+- **FLE-425: terminal input over the API works on any started pane.** `POST /api/v1/instances/{id}/terminal` types into `tty1` or `tty2` whether the pane runs an agent, a shell or something else, so an orchestrator needs no SSH to run a command in an instance. The `409 pane_not_agent` check is gone.
+
+
+- **FLE-431: review follow-ups for terminal input and member tokens.** The terminal helpers lost their agent-only names (`terminalPane`, `typeInto`); the usage-limit check applies to agent panes only, so a shell that shows similar text is no longer refused with `409 usage_limited`. Minting from a profile re-checks the stored profile's scopes and lifetime.
+
+### Removed
+- **FLE-425: the per-project "Terminal input over the API" switch** (and its `409 terminal_write_disabled` answer, the `project.api-terminal` audit action and the stored setting; a migration drops the column). The `terminal:write` scope, the token's project and instance limits, the IP lock and 7-day cap, the rate limits and the audit log stay.
+
+### Fixed
+- **FLE-409: the setup rate-limiter test no longer races across parallel PHPUnit lanes** (the `setup_token` limiter uses in-memory storage in the test environment)
+- **FLE-434: token lifecycle hardening.** Minting from a profile counts and inserts in one transaction, so two parallel mints cannot pass the cap of 5. Disabling or deleting an account and removing a project membership now revoke the member's tokens in the same transaction as the change, so a failing revoke rolls it back instead of leaving a live token. The member token form comes back filled in (profile and name) after the password re-auth, and a test checks the token revoker is wired into every service that needs it.
+
+### Security
+- **FLE-431: tokens a member minted from a profile now end with what authorised them.** They are revoked when the member loses access to the project, when the account is disabled or deleted, and when the profile is deleted.
+- **FLE-433: enrolment code hardening**: exchanging a code now re-checks that the minting user is still an enabled member (or administrator) of the profile's project, so a member removed within the 10-minute window gets no token; the exchange limiter keys an IPv6 client by its /64; the 201 response carries `Cache-Control: no-store, private`.
+
+### Dependencies
+- Renovate: composer.lock refresh after the PHP floor change (#372)
+- Renovate: digitalocean-2.x (#379)
+- Renovate: python-ci-tooling (#378)
+- Renovate: phpstan-packages (#374)
+
+#### Rollout
+- The upgrade runs a migration (`api_token_profile`, `api_token.owner`, `api_token.profile_id`). No operator action.
+- The upgrade runs a migration (`api_token.origin_at`). No operator action.
+
 ## [1.19.2] - 2026-12-12
 
 ### Changed
@@ -1832,7 +1868,8 @@ Initial deploy engine: registry (`fleet.yml`), CLI (`deploy`/`destroy`/
 `start`/`stop`/`list`), Ansible provisioning (Docker, DDEV, Caddy,
 `fleet.service`), asset/secret management, web UI (FastAPI + HTMX).
 
-[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.19.2...HEAD
+[Unreleased]: https://github.com/rcuny/ddev-fleet/compare/v1.20.0...HEAD
+[1.20.0]: https://github.com/rcuny/ddev-fleet/compare/v1.19.2...v1.20.0
 [1.19.2]: https://github.com/rcuny/ddev-fleet/compare/v1.19.1...v1.19.2
 [1.19.1]: https://github.com/rcuny/ddev-fleet/compare/v1.19.0...v1.19.1
 [1.19.0]: https://github.com/rcuny/ddev-fleet/compare/v1.18.1...v1.19.0
